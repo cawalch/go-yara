@@ -32,7 +32,16 @@ func (v *Validator) validateMemberAccess(expr *ast.MemberAccess) (*TypeInfo, []e
 	}
 	field := object.Fields[expr.Member]
 	if field == nil {
-		return v.moduleAccessError(expr, "unknown module attribute: "+expr.Member)
+		err := &Error{
+			Code:     ErrCodeTypeMismatch,
+			Message:  "unknown module attribute: " + expr.Member,
+			Position: expr.Position(),
+			Rule:     v.currentRule,
+		}
+		if suggestion := suggestedFieldName(expr.Member, object.Fields); suggestion != "" {
+			err.Suggestion = suggestion
+		}
+		return &TypeInfo{DataType: TypeUnknown}, []error{err}
 	}
 	return field, nil
 }

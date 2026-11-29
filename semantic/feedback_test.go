@@ -446,3 +446,61 @@ func TestSemanticErrorHelpers(t *testing.T) {
 		t.Errorf("formatted error %q missing suggestion", formatted)
 	}
 }
+
+// suggestionSchema is a small module schema with pe-style fields plus one
+// pathologically long name.
+func suggestionSchema() map[string]*TypeInfo {
+	peFields := map[string]*TypeInfo{
+		"imports":  {DataType: TypeArray, Element: &TypeInfo{DataType: TypeString}},
+		"pdb_path": {DataType: TypeString},
+		"is_dll":   {DataType: TypeBoolean},
+	}
+	peFields[strings.Repeat("f", 200)] = &TypeInfo{DataType: TypeString}
+	return map[string]*TypeInfo{"pe": {DataType: TypeStruct, Fields: peFields}}
+}
+
+func TestUnknownModuleAttributeSuggestion(t *testing.T) {
+	tests := []struct {
+		name           string
+		member         string
+		wantSuggestion string
+	}{
+		{"dropped char", "importz", "imports"},
+		{"dropped char in path", "pdb_pth", "pdb_path"},
+		{"dropped char in flag", "is_dl", "is_dll"},
+		// "imports_zzz" and "is_dll_zzz" gain a suffix that pushes them past
+		// findSimilarIdentifier's length pre-filter, so they get no suggestion.
+		{"far suffix on imports", "imports_zzz", ""},
+		{"far suffix on flag", "is_dll_zzz", ""},
+		{"unrelated name", "nope_field", ""},
+		{"overlong field name", strings.Repeat("f", 200) + "_zzz", ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			source := "import \"pe\"\nrule test {\n\tcondition: pe." + tt.member + "\n}"
+			prog := parseRules(t, source)
+			v := NewValidatorWithModuleSchemas(nil, suggestionSchema())
+			errs := v.ValidateProgram(prog)
+
+			semErr := findSemanticErrorByCode(errs, ErrCodeTypeMismatch)
+			if semErr == nil {
+				t.Fatalf("expected error with code %q, got: %v", ErrCodeTypeMismatch, errs)
+			}
+			if !strings.Contains(semErr.Message, "unknown module attribute: ") {
+				t.Errorf("error message = %q, want unknown module attribute", semErr.Message)
+			}
+			if semErr.Suggestion != tt.wantSuggestion {
+				t.Errorf("error suggestion = %q, want %q", semErr.Suggestion, tt.wantSuggestion)
+			}
+			formatted := semErr.Error()
+			if tt.wantSuggestion == "" {
+				if strings.Contains(formatted, "did you mean") {
+					t.Errorf("formatted error %q unexpectedly contains a suggestion", formatted)
+				}
+			} else if !strings.Contains(formatted, "; did you mean "+tt.wantSuggestion+"?") {
+				t.Errorf("formatted error %q missing suggestion %q", formatted, tt.wantSuggestion)
+			}
+		})
+	}
+}
