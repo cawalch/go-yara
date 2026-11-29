@@ -3,9 +3,14 @@ package semantic
 import (
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/cawalch/go-yara/ast"
 )
+
+// maxSuggestedFieldBytes caps candidate length so one pathological schema name
+// cannot inflate the suggestion search.
+const maxSuggestedFieldBytes = 64
 
 // NewValidatorWithModuleSchemas accepts structured namespaces alongside flat functions.
 func NewValidatorWithModuleSchemas(functions ModuleFunctions, schemas map[string]*TypeInfo) *Validator {
@@ -32,9 +37,41 @@ func (v *Validator) validateMemberAccess(expr *ast.MemberAccess) (*TypeInfo, []e
 	}
 	field := object.Fields[expr.Member]
 	if field == nil {
-		return v.moduleAccessError(expr, "unknown module attribute: "+expr.Member)
+		err := &Error{
+			Code:     ErrCodeTypeMismatch,
+			Message:  "unknown module attribute: " + expr.Member,
+			Position: expr.Position(),
+			Rule:     v.currentRule,
+		}
+		if sugg := suggestedFieldName(expr.Member, object.Fields); sugg != "" {
+			err.Suggestion = fmt.Sprintf("%q", sugg)
+		}
+		return &TypeInfo{DataType: TypeUnknown}, []error{err}
 	}
 	return field, nil
+}
+
+// suggestedFieldName returns the declared field closest to a mistyped member
+// access, or "" when nothing is within the identifier distance thresholds.
+func suggestedFieldName(target string, fields map[string]*TypeInfo) string {
+	if target == "" || len(fields) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(fields))
+	for name := range fields {
+		if len(name) <= maxSuggestedFieldBytes {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	// Sorted so map order cannot change which equal-distance field is reported.
+	slices.Sort(names)
+	if sugg, ok := findSimilarIdentifier(target, names); ok {
+		return sugg
+	}
+	return ""
 }
 
 func (v *Validator) validateIndexAccess(expr *ast.IndexAccess) (*TypeInfo, []error) {

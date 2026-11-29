@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"maps"
@@ -36,6 +37,18 @@ func (s *Scanner) getNonTextMatchesForLimit(cache *nonTextMatchCache, index int,
 	return nil, false
 }
 
+// textVerifyMemo caches one exact-text verdict inside a single shared-automaton
+// pass. Rules declaring byte-identical patterns are registered as separate
+// automaton strings yet verify the same bytes at the same offset, so the key is
+// pattern content plus offset; the data buffer needs no key because it cannot
+// change mid-pass. Fullword is entry-specific and is never cached.
+type textVerifyMemo struct {
+	pattern  []byte
+	offset   int64
+	verified bool
+	noCase   bool
+}
+
 // extractGlobalMatchesInt uses the sharedLookup table for O(1) integer routing
 // instead of parsing colon-delimited string IDs.
 func (s *Scanner) extractGlobalMatchesInt(
@@ -46,6 +59,9 @@ func (s *Scanner) extractGlobalMatchesInt(
 	rules := s.program.Rules
 	globalByRule := s.globalMatches
 	fastSeen := s.fastSeen
+	// Negative offset makes the empty slot unmatchable. The memo lives only for
+	// this pass over data, so a reused Scanner cannot reuse a stale verdict.
+	memo := textVerifyMemo{offset: -1}
 	if s.fastScan && len(fastSeen) > 0 {
 		clear(fastSeen)
 	}
@@ -107,12 +123,22 @@ func (s *Scanner) extractGlobalMatchesInt(
 			}
 		}
 		if fastDedup || s.hookMask&hookBitPatternProfile == 0 {
-			candidate := Match{
-				Pattern: strID,
-				Offset:  offset,
-				Length:  info.Length,
+			verified := memo.verified
+			if memo.offset != offset || memo.noCase != isNocase || !bytes.Equal(memo.pattern, info.Data) {
+				candidate := Match{
+					Pattern: strID,
+					Offset:  offset,
+					Length:  info.Length,
+				}
+				verified = verifyTextMatch(data, candidate, info.Data, isNocase)
+				memo = textVerifyMemo{
+					pattern:  info.Data,
+					offset:   offset,
+					verified: verified,
+					noCase:   isNocase,
+				}
 			}
-			if !verifyTextMatch(data, candidate, info.Data, isNocase) ||
+			if !verified ||
 				(entry.hasFullword && !isFullwordMatch(data, int(offset), info.Length, isWide)) {
 				return true
 			}

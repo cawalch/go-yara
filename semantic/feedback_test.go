@@ -446,3 +446,62 @@ func TestSemanticErrorHelpers(t *testing.T) {
 		t.Errorf("formatted error %q missing suggestion", formatted)
 	}
 }
+
+// peSchemaValidator mirrors real pe field names plus one oversized field that
+// must stay out of the candidate list.
+func peSchemaValidator() *Validator {
+	fields := map[string]*TypeInfo{
+		"imports":            {DataType: TypeStruct, Fields: map[string]*TypeInfo{"api": {DataType: TypeString}}},
+		"is_dll":             {DataType: TypeBoolean},
+		"number_of_sections": {DataType: TypeInteger},
+		"pdb_path":           {DataType: TypeString},
+	}
+	fields[strings.Repeat("m", 200)] = &TypeInfo{DataType: TypeString}
+	return NewValidatorWithModuleSchemas(nil, map[string]*TypeInfo{
+		"pe": {DataType: TypeStruct, Fields: fields},
+	})
+}
+
+func TestUnknownModuleAttributeSuggestion(t *testing.T) {
+	longField := strings.Repeat("m", 200)
+	tests := []struct {
+		name           string
+		member         string
+		wantSuggestion string
+	}{
+		{name: "added_suffix", member: "imports_zz", wantSuggestion: `"imports"`},
+		{name: "single_char_typo", member: "importz", wantSuggestion: `"imports"`},
+		{name: "dropped_char", member: "pdb_pth", wantSuggestion: `"pdb_path"`},
+		{name: "bool_field_suffix", member: "is_dll_zz", wantSuggestion: `"is_dll"`},
+		{name: "unrelated_name", member: "nope_field", wantSuggestion: ""},
+		{name: "oversized_candidate_skipped", member: longField + "path", wantSuggestion: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prog := parseRules(t, `import "pe"
+rule test {
+	condition: pe.`+tt.member+`
+}`)
+			errs := peSchemaValidator().ValidateProgram(prog)
+
+			semErr := findSemanticErrorByCode(errs, ErrCodeTypeMismatch)
+			if semErr == nil {
+				t.Fatalf("expected ErrCodeTypeMismatch, got: %v", errs)
+			}
+			wantMessage := "unknown module attribute: " + tt.member
+			if semErr.Message != wantMessage {
+				t.Errorf("message = %q, want %q", semErr.Message, wantMessage)
+			}
+			if semErr.Suggestion != tt.wantSuggestion {
+				t.Errorf("suggestion = %q, want %q", semErr.Suggestion, tt.wantSuggestion)
+			}
+			formatted := semErr.Error()
+			if want := "; did you mean " + tt.wantSuggestion + "?"; tt.wantSuggestion != "" && !strings.Contains(formatted, want) {
+				t.Errorf("formatted error %q missing %q", formatted, want)
+			} else if tt.wantSuggestion == "" && strings.Contains(formatted, "did you mean") {
+				t.Errorf("formatted error %q has an unexpected suggestion", formatted)
+			}
+		})
+	}
+}
