@@ -39,7 +39,9 @@ func (v *Validator) validateMemberAccess(expr *ast.MemberAccess) (*TypeInfo, []e
 			Rule:     v.currentRule,
 		}
 		if suggestion := suggestedFieldName(expr.Member, object.Fields); suggestion != "" {
-			err.Suggestion = suggestion
+			// Quoted so Error() keeps the clause for prefix-shaped typos
+			// (pe.pdb_paths suggests pdb_path, which the message already contains).
+			err.Suggestion = fmt.Sprintf("%q", suggestion)
 		}
 		return &TypeInfo{DataType: TypeUnknown}, []error{err}
 	}
