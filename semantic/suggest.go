@@ -161,6 +161,26 @@ func findSimilarIdentifier(target string, candidates []string) (string, bool) {
 	return matches[0].name, true
 }
 
+// maxSuggestedFieldNameLen caps candidate size so one pathological schema name
+// cannot inflate the suggestion search.
+const maxSuggestedFieldNameLen = 64
+
+// suggestedFieldName returns the field closest to target, or "" when no field is
+// within findSimilarIdentifier's thresholds.
+func suggestedFieldName(target string, fields map[string]*TypeInfo) string {
+	names := make([]string, 0, len(fields))
+	for name := range fields {
+		if len(name) > maxSuggestedFieldNameLen {
+			continue
+		}
+		names = append(names, name)
+	}
+	// Sorted so ties resolve deterministically regardless of map iteration order.
+	slices.Sort(names)
+	suggestion, _ := findSimilarIdentifier(target, names)
+	return suggestion
+}
+
 func abs(x int) int {
 	if x < 0 {
 		return -x

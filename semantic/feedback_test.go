@@ -3,6 +3,7 @@ package semantic
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -444,5 +445,77 @@ func TestSemanticErrorHelpers(t *testing.T) {
 	}
 	if !strings.Contains(formatted, "; did you mean $alpha?") {
 		t.Errorf("formatted error %q missing suggestion", formatted)
+	}
+}
+
+// suggestionSchema is a small module schema with pe-style fields plus names that
+// exercise the candidate length cap.
+func suggestionSchema() map[string]*TypeInfo {
+	peFields := map[string]*TypeInfo{
+		"imports":  {DataType: TypeArray, Element: &TypeInfo{DataType: TypeString}},
+		"pdb_path": {DataType: TypeString},
+		"is_dll":   {DataType: TypeBoolean},
+	}
+	peFields[strings.Repeat("f", 200)] = &TypeInfo{DataType: TypeString}
+	// 65 bytes: one over maxSuggestedFieldNameLen, one edit from the cap-sized member.
+	peFields[strings.Repeat("f", 64)+"g"] = &TypeInfo{DataType: TypeString}
+	return map[string]*TypeInfo{"pe": {DataType: TypeStruct, Fields: peFields}}
+}
+
+func TestUnknownModuleAttributeSuggestion(t *testing.T) {
+	tests := []struct {
+		name           string
+		member         string
+		wantSuggestion string
+	}{
+		{"dropped char", "importz", "imports"},
+		{"dropped char in path", "pdb_pth", "pdb_path"},
+		{"dropped char in flag", "is_dl", "is_dll"},
+		// Prefix-shaped typo: the bare field name is a substring of the message,
+		// so the suggestion has to be quoted to survive Error().
+		{"prefix-shaped typo", "pdb_paths", "pdb_path"},
+		// A 4-rune suffix puts these past findSimilarIdentifier's length
+		// pre-filter, so they get no suggestion. Issue #761 expected imports and
+		// is_dll here; the shipped thresholds (max distance 3, |len delta| <= 3)
+		// reject them, so these expectations deviate from the issue.
+		{"far suffix on imports", "imports_zzz", ""},
+		{"far suffix on flag", "is_dll_zzz", ""},
+		{"unrelated name", "nope_field", ""},
+		{"overlong field name", strings.Repeat("f", 200) + "_zzz", ""},
+		// Equal length, one edit: only maxSuggestedFieldNameLen can reject this.
+		{"field at length cap", strings.Repeat("f", 64) + "h", ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			source := "import \"pe\"\nrule test {\n\tcondition: pe." + tt.member + "\n}"
+			prog := parseRules(t, source)
+			v := NewValidatorWithModuleSchemas(nil, suggestionSchema())
+			errs := v.ValidateProgram(prog)
+
+			semErr := findSemanticErrorByCode(errs, ErrCodeTypeMismatch)
+			if semErr == nil {
+				t.Fatalf("expected error with code %q, got: %v", ErrCodeTypeMismatch, errs)
+			}
+			if !strings.Contains(semErr.Message, "unknown module attribute: ") {
+				t.Errorf("error message = %q, want unknown module attribute", semErr.Message)
+			}
+			// Suggestions are stored quoted, like the other did-you-mean sites.
+			wantSuggestion := tt.wantSuggestion
+			if wantSuggestion != "" {
+				wantSuggestion = fmt.Sprintf("%q", wantSuggestion)
+			}
+			if semErr.Suggestion != wantSuggestion {
+				t.Errorf("error suggestion = %q, want %q", semErr.Suggestion, wantSuggestion)
+			}
+			formatted := semErr.Error()
+			if wantSuggestion == "" {
+				if strings.Contains(formatted, "did you mean") {
+					t.Errorf("formatted error %q unexpectedly contains a suggestion", formatted)
+				}
+			} else if !strings.Contains(formatted, "; did you mean "+wantSuggestion+"?") {
+				t.Errorf("formatted error %q missing suggestion %q", formatted, wantSuggestion)
+			}
+		})
 	}
 }

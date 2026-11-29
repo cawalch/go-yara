@@ -60,6 +60,9 @@ type Scanner struct {
 	populatedMatchCtxRuleIndex int
 	// Fast-scan candidate keys retained across scans.
 	fastSeen map[uint64]bool
+	// Exact-text verdict for the latest shared-automaton candidate. Zeroed at
+	// the start of every pattern scan so it cannot cross data buffers.
+	textVerifyMemo textVerifyMemo
 
 	// allEvaluatedRulesRequireSharedPatterns proves that every rule this scanner
 	// can evaluate is false when the shared automaton's complete text and
@@ -126,6 +129,19 @@ type Scanner struct {
 	streamBuf              []byte
 	streamHeaderBuf        []byte
 	combinedRegexScratch   combinedRegexScratch
+}
+
+// textVerifyMemo holds one exact-text verdict keyed by pattern content, so
+// entries sharing byte-identical patterns at one offset skip verification.
+type textVerifyMemo struct {
+	pattern  []byte
+	offset   int64
+	length   int
+	noCase   bool
+	wide     bool
+	fullword bool
+	valid    bool
+	matched  bool
 }
 
 // ScanResult represents the result of scanning data against compiled rules.
