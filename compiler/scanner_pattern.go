@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"maps"
@@ -46,6 +47,9 @@ func (s *Scanner) extractGlobalMatchesInt(
 	rules := s.program.Rules
 	globalByRule := s.globalMatches
 	fastSeen := s.fastSeen
+	// The verdict only holds for the current data buffer, so reset it per scan.
+	s.textVerifyMemo = textVerifyMemo{}
+	memo := &s.textVerifyMemo
 	if s.fastScan && len(fastSeen) > 0 {
 		clear(fastSeen)
 	}
@@ -107,13 +111,25 @@ func (s *Scanner) extractGlobalMatchesInt(
 			}
 		}
 		if fastDedup || s.hookMask&hookBitPatternProfile == 0 {
-			candidate := Match{
-				Pattern: strID,
-				Offset:  offset,
-				Length:  info.Length,
+			if !memo.valid || memo.offset != offset || memo.length != info.Length ||
+				memo.noCase != isNocase || memo.wide != isWide || memo.fullword != entry.hasFullword ||
+				!bytes.Equal(memo.pattern, info.Data) {
+				candidate := Match{
+					Pattern: strID,
+					Offset:  offset,
+					Length:  info.Length,
+				}
+				memo.pattern = info.Data
+				memo.offset = offset
+				memo.length = info.Length
+				memo.noCase = isNocase
+				memo.wide = isWide
+				memo.fullword = entry.hasFullword
+				memo.matched = verifyTextMatch(data, candidate, info.Data, isNocase) &&
+					(!entry.hasFullword || isFullwordMatch(data, int(offset), info.Length, isWide))
+				memo.valid = true
 			}
-			if !verifyTextMatch(data, candidate, info.Data, isNocase) ||
-				(entry.hasFullword && !isFullwordMatch(data, int(offset), info.Length, isWide)) {
+			if !memo.matched {
 				return true
 			}
 		}
