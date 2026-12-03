@@ -154,6 +154,7 @@ func FuzzTaggedCaptureReplay(f *testing.F) {
 	f.Add([]byte("((ab|cd)+):([A-Z]+)?\x00abcd:XYZ"))
 	f.Add([]byte("^token=([a-z]+)$\x00token=value"))
 	f.Add([]byte("x(.+)x\x00xaxbxcx"))
+	f.Add([]byte("0((){70000}0){100000}\x000"))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		separator := -1
 		for index, value := range data {

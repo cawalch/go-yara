@@ -147,7 +147,10 @@ func appendFixedByteSets(dst []ByteSet, node *Node, flags Flags) ([]ByteSet, boo
 		if count == 0 {
 			return dst[:start], true
 		}
-		if unitLen != 0 && count > (maxFixedByteSetSequenceLength-start)/unitLen {
+		if unitLen == 0 {
+			return dst, true
+		}
+		if count > (maxFixedByteSetSequenceLength-start)/unitLen {
 			return nil, false
 		}
 		for range count - 1 {
