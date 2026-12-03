@@ -493,6 +493,94 @@ func TestCompileExplicit65535DistinctFromUnbounded(t *testing.T) {
 	}
 }
 
+func TestCompile_NestedEmptyRangeShortCircuits(t *testing.T) {
+	t.Parallel()
+
+	patterns := []string{
+		`0((){70000}0){100000}`,
+		`(((){65535}){65535}){65535}`,
+		`((a{0}){65535}){65535}`,
+		`(((){0,65535}){0,65535})`,
+		`((){0,1})+`,
+	}
+	for _, pattern := range patterns {
+		ast, err := NewParser(0).Parse(pattern)
+		if err != nil {
+			t.Fatalf("Parse(%q) unexpected error: %v", pattern, err)
+		}
+		for _, compileFn := range []func(*AST) ([]byte, error){Compile, CompileForward} {
+			code, err := compileFn(ast)
+			if err != nil {
+				t.Fatalf("compile(%q) unexpected error: %v", pattern, err)
+			}
+			if err := ValidateBytecode(code); err != nil {
+				t.Fatalf("ValidateBytecode(%q) unexpected error: %v", pattern, err)
+			}
+		}
+	}
+
+	// Zero-byte optional/star/plus quantifiers should not emit dead split/jump loops.
+	for _, pattern := range []string{`(){0,65535}z`, `()*z`, `()+z`, `(a{0}){0,65535}z`} {
+		ast, err := NewParser(0).Parse(pattern)
+		if err != nil {
+			t.Fatalf("Parse(%q) unexpected error: %v", pattern, err)
+		}
+		code, err := Compile(ast)
+		if err != nil {
+			t.Fatalf("Compile(%q) unexpected error: %v", pattern, err)
+		}
+		// Expect only OpLiteral 'z' (2 bytes) + OpMatch (1 byte).
+		if len(code) != 3 {
+			t.Fatalf("Compile(%q) len = %d, want 3", pattern, len(code))
+		}
+		matched, start, end := ExecMatch(code, []byte("abz"), FlagsScan)
+		if !matched || start != 2 || end != 3 {
+			t.Fatalf("ExecMatch(%q, %q) = (%v, %d, %d), want (true, 2, 3)", pattern, "abz", matched, start, end)
+		}
+	}
+
+	// Fixed byte-set extraction should also handle zero-length repeated children cleanly.
+	ast, err := NewParser(0).Parse(`a(){65535}b`)
+	if err != nil {
+		t.Fatalf("Parse unexpected error: %v", err)
+	}
+	sets, ok := FixedByteSets(ast, 0)
+	if !ok || len(sets) != 2 {
+		t.Fatalf("FixedByteSets(a(){65535}b) = (len=%d, %v), want (2, true)", len(sets), ok)
+	}
+
+	// Ensure capture-tagged empty groups still emit save tags rather than
+	// short-circuiting as zero-byte children.
+	for _, pattern := range []string{`(){2}`, `(){0,2}`, `()+`} {
+		ast, err := NewParser(0).Parse(pattern)
+		if err != nil {
+			t.Fatalf("Parse(%q) unexpected error: %v", pattern, err)
+		}
+		tagged, err := CompileCaptures(ast, []int{1})
+		if err != nil {
+			t.Fatalf("CompileCaptures(%q) unexpected error: %v", pattern, err)
+		}
+		spans, ok := ExecCapturesAt(tagged, []byte("x"), 0, 0, 0, 1)
+		if !ok || len(spans) != 1 || !spans[0].Matched || spans[0].Start != 0 || spans[0].End != 0 {
+			t.Fatalf("ExecCapturesAt(%q) = (%#v, %v), want matched [0,0)", pattern, spans, ok)
+		}
+	}
+	starAST, err := NewParser(0).Parse(`()*`)
+	if err != nil {
+		t.Fatalf("Parse(\"()*\") unexpected error: %v", err)
+	}
+	starTagged, err := CompileCaptures(starAST, []int{1})
+	if err != nil {
+		t.Fatalf("CompileCaptures(\"()*\") unexpected error: %v", err)
+	}
+	if len(starTagged) <= 1 {
+		t.Fatalf("CompileCaptures(\"()*\") len = %d, want > 1 (save tags preserved)", len(starTagged))
+	}
+	if _, ok := ExecCapturesAt(starTagged, []byte("x"), 0, 0, 0, 1); !ok {
+		t.Fatal("ExecCapturesAt(\"()*\") failed")
+	}
+}
+
 // Mutation-test classification for regex/compile.go (gremlins v0.6.0,
 // --workers 1):
 //   - emitSimpleNode and the minI16/maxI16/MaxBytecodeSize const declarations

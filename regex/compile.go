@@ -243,8 +243,13 @@ func (c *Compiler) emitStarNode(n *Node) error {
 		offIdx = c.emitSplit(OpSplitB, 0)
 	}
 	// code for e
+	childStart := c.cur()
 	if err := c.emitNode(n.Children[0]); err != nil {
 		return err
+	}
+	if c.cur() == childStart {
+		c.e.buf = c.e.buf[:splitPos]
+		return nil
 	}
 	// jmp back to split
 	cur := c.cur()
@@ -269,6 +274,9 @@ func (c *Compiler) emitPlusNode(n *Node) error {
 	start := c.cur()
 	if err := c.emitNode(n.Children[0]); err != nil {
 		return err
+	}
+	if c.cur() == start {
+		return nil
 	}
 	if c.repeatEntries {
 		var saves []byte
@@ -297,10 +305,16 @@ func (c *Compiler) emitRangeNode(n *Node) error {
 	// - If unbounded: then emit a star loop for extra
 	// - Else emit (max-min) optional copies via chained splits.
 	child := n.Children[0]
-	// Emit required minimum copies
+	// Emit required minimum copies. If the child emits no bytecode (for example,
+	// an empty or uncaptured empty group), repeating it adds nothing and would
+	// otherwise allow nested quantifiers to spin without approaching MaxBytecodeSize.
 	for range n.Start {
+		before := c.cur()
 		if err := c.emitNode(child); err != nil {
 			return err
+		}
+		if c.cur() == before {
+			break
 		}
 	}
 	if !n.Unbounded && n.End == n.Start {
@@ -321,10 +335,21 @@ func (c *Compiler) emitRangeNode(n *Node) error {
 		} else {
 			offIdx = c.emitSplit(OpSplitB, 0) // prefer skipping first
 		}
+		childStart := c.cur()
 		if err := c.emitNode(child); err != nil {
 			return err
 		}
 		after := c.cur()
+		if after == childStart {
+			// A zero-byte optional child adds nothing; keep the single split only
+			// when CompileForward's plusEntry may skip a {0,1} split.
+			if c.repeatEntries && n.Start == 0 && n.End == 1 {
+				c.patchI16(offIdx, 3)
+			} else {
+				c.e.buf = c.e.buf[:splitPos]
+			}
+			break
+		}
 		rel, err := toInt16Checked(after - splitPos)
 		if err != nil {
 			return err
