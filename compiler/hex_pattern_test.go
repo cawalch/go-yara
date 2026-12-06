@@ -2,7 +2,39 @@ package compiler
 
 import (
 	"testing"
+
+	"github.com/cawalch/go-yara/ast"
 )
+
+func TestPopulateMatchContextOverlappingHexMatches(t *testing.T) {
+	pattern, err := newStringCompiler().parseHexPattern("{ [0-2] 41 }")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := &CompiledRule{HexPatterns: map[string]*HexPattern{"$a": pattern}}
+	data := []byte("AAA")
+	ctx := BuildMatchContext(rule, data)
+	defer ctx.Release()
+
+	matches := ctx.Matches["$a"]
+	if len(matches) != 3 {
+		t.Fatalf("got %d matches, want 3", len(matches))
+	}
+	for i, match := range matches {
+		if match.Pattern != "$a" || match.Offset != int64(i) || match.Length != 1 {
+			t.Errorf("match[%d] = %+v, want $a at offset %d with length 1", i, match, i)
+		}
+	}
+
+	rule.StringModifiers = map[string][]ast.StringModifier{
+		"$a": {{Type: ast.StringModifierFullword}},
+	}
+	PopulateMatchContext(ctx, rule, data)
+	matches = ctx.Matches["$a"]
+	if len(matches) != 1 || matches[0].Pattern != "$a" || matches[0].Offset != 0 || matches[0].Length != 3 {
+		t.Fatalf("fullword matches = %+v, want $a at offset 0 with length 3", matches)
+	}
+}
 
 func TestFindHexMatchesCancelableXorWithoutAnchor(t *testing.T) {
 	compiler := newStringCompiler()

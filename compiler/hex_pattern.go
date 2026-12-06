@@ -272,6 +272,8 @@ func (scratch *hexMatchScratch) ensureDiffData(data []byte) []byte {
 }
 
 // FindHexMatches returns all matches of the hex pattern in data.
+// It retains every match in memory. The number of matches can grow
+// quadratically when an overlapping jump's range grows with the input size.
 func FindHexMatches(pattern *HexPattern, data []byte) []Match {
 	return findHexMatches(pattern, data, nil)
 }
