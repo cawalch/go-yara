@@ -66,12 +66,14 @@ func PopulateMatchContext(ctx *MatchContext, rule *CompiledRule, data []byte) {
 	}
 
 	for id, pattern := range rule.HexPatterns {
-		for _, m := range FindHexMatches(pattern, data) {
+		modifiers := rule.StringModifiers[id]
+		findHexMatchesEach(pattern, data, nil, nil, func(m Match) bool {
 			m.Pattern = id
-			if matchPassesModifiers(data, m, rule.StringModifiers[id], false) {
+			if matchPassesModifiers(data, m, modifiers, false) {
 				ctx.AddMatch(m)
 			}
-		}
+			return true
+		})
 	}
 }
 

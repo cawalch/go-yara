@@ -1,44 +1,38 @@
 package compiler
 
 import (
-	"reflect"
 	"testing"
+
+	"github.com/cawalch/go-yara/ast"
 )
 
-func TestFindHexMatchesLimit(t *testing.T) {
-	pattern, err := newStringCompiler().parseHexPattern("{ [0-2] AA }")
+func TestPopulateMatchContextOverlappingHexMatches(t *testing.T) {
+	pattern, err := newStringCompiler().parseHexPattern("{ [0-2] 41 }")
 	if err != nil {
-		t.Fatalf("parseHexPattern() error = %v", err)
+		t.Fatal(err)
 	}
-	data := []byte{0xAA, 0xAA, 0xAA}
-	all := FindHexMatches(pattern, data)
-	if len(all) != 6 {
-		t.Fatalf("FindHexMatches() returned %d matches, want 6", len(all))
+	rule := &CompiledRule{HexPatterns: map[string]*HexPattern{"$a": pattern}}
+	data := []byte("AAA")
+	ctx := BuildMatchContext(rule, data)
+	defer ctx.Release()
+
+	matches := ctx.Matches["$a"]
+	if len(matches) != 3 {
+		t.Fatalf("got %d matches, want 3", len(matches))
+	}
+	for i, match := range matches {
+		if match.Pattern != "$a" || match.Offset != int64(i) || match.Length != 1 {
+			t.Errorf("match[%d] = %+v, want $a at offset %d with length 1", i, match, i)
+		}
 	}
 
-	for _, tt := range []struct {
-		name      string
-		data      []byte
-		limit     int
-		want      []Match
-		truncated bool
-	}{
-		{"below match count", data, 2, all[:2], true},
-		{"exact match count", data, len(all), all, false},
-		{"above match count", data, len(all) + 1, all, false},
-		{"zero limit", data, 0, nil, true},
-		{"negative limit", data, -1, nil, true},
-		{"no matches at zero limit", []byte{0xBB}, 0, nil, false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			got, truncated := FindHexMatchesLimit(pattern, tt.data, tt.limit)
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("matches = %+v, want %+v", got, tt.want)
-			}
-			if truncated != tt.truncated {
-				t.Errorf("truncated = %t, want %t", truncated, tt.truncated)
-			}
-		})
+	rule.StringModifiers = map[string][]ast.StringModifier{
+		"$a": {{Type: ast.StringModifierFullword}},
+	}
+	PopulateMatchContext(ctx, rule, data)
+	matches = ctx.Matches["$a"]
+	if len(matches) != 1 || matches[0].Pattern != "$a" || matches[0].Offset != 0 || matches[0].Length != 3 {
+		t.Fatalf("fullword matches = %+v, want $a at offset 0 with length 3", matches)
 	}
 }
 
