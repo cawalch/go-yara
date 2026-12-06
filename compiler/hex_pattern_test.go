@@ -1,8 +1,46 @@
 package compiler
 
 import (
+	"reflect"
 	"testing"
 )
+
+func TestFindHexMatchesLimit(t *testing.T) {
+	pattern, err := newStringCompiler().parseHexPattern("{ [0-2] AA }")
+	if err != nil {
+		t.Fatalf("parseHexPattern() error = %v", err)
+	}
+	data := []byte{0xAA, 0xAA, 0xAA}
+	all := FindHexMatches(pattern, data)
+	if len(all) != 6 {
+		t.Fatalf("FindHexMatches() returned %d matches, want 6", len(all))
+	}
+
+	for _, tt := range []struct {
+		name      string
+		data      []byte
+		limit     int
+		want      []Match
+		truncated bool
+	}{
+		{"below match count", data, 2, all[:2], true},
+		{"exact match count", data, len(all), all, false},
+		{"above match count", data, len(all) + 1, all, false},
+		{"zero limit", data, 0, nil, true},
+		{"negative limit", data, -1, nil, true},
+		{"no matches at zero limit", []byte{0xBB}, 0, nil, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, truncated := FindHexMatchesLimit(pattern, tt.data, tt.limit)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("matches = %+v, want %+v", got, tt.want)
+			}
+			if truncated != tt.truncated {
+				t.Errorf("truncated = %t, want %t", truncated, tt.truncated)
+			}
+		})
+	}
+}
 
 func TestFindHexMatchesCancelableXorWithoutAnchor(t *testing.T) {
 	compiler := newStringCompiler()

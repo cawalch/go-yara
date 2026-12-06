@@ -272,8 +272,27 @@ func (scratch *hexMatchScratch) ensureDiffData(data []byte) []byte {
 }
 
 // FindHexMatches returns all matches of the hex pattern in data.
+// It retains every match in memory. Patterns with overlapping jumps can
+// produce quadratically many matches when the jump range grows with the
+// input size. Use [FindHexMatchesLimit] to bound the number retained.
 func FindHexMatches(pattern *HexPattern, data []byte) []Match {
 	return findHexMatches(pattern, data, nil)
+}
+
+// FindHexMatchesLimit returns up to maxMatches matches in the order returned by
+// [FindHexMatches]. The truncated flag is true if another match was found beyond
+// the limit. A nonpositive limit retains no matches and reports whether any exist.
+func FindHexMatchesLimit(pattern *HexPattern, data []byte, maxMatches int) (matches []Match, truncated bool) {
+	maxMatches = max(0, maxMatches)
+	findHexMatchesEach(pattern, data, nil, nil, func(m Match) bool {
+		if len(matches) == maxMatches {
+			truncated = true
+			return false
+		}
+		matches = append(matches, m)
+		return true
+	})
+	return matches, truncated
 }
 
 func findHexMatches(pattern *HexPattern, data []byte, done <-chan struct{}) []Match {
