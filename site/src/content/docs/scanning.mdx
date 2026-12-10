@@ -100,7 +100,7 @@ Choose one scan method for the output your caller needs. The example calls all t
 
 `WithMatchData` and `WithMatchContext` opt into copied matched bytes and surrounding bytes. They can expose sensitive input and increase result size. Their per-match byte limits do not cap the number of occurrences. For structured capture fields, use [evidence extraction](#credential-evidence-and-validation).
 
-{release.format >= 22 && <p>Use a byte-slice, regular-file, or block scan to collect surrounding bytes with <code>WithMatchContext</code>. Reader scans collect the matched bytes with <code>WithMatchData</code> when the limit is positive. Set the limit to zero to collect offsets and lengths without copying matched bytes.</p>}
+{release.format >= 22 && <p>Use a byte-slice, regular-file, or block scan to collect surrounding bytes with <code>WithMatchContext</code>. Reader scans collect the matched bytes with <code>WithMatchData</code> when the limit is positive. Set the limit to zero to report offsets and lengths with empty <code>Match.MatchedData</code>.</p>}
 
 An absent rule result is not automatically a clean negative: filters, private rules, pruning, and result-suppression options affect reporting. `PrunedRules` identifies rules rejected by mandatory fixed-offset header checks. A scan error must be handled before consuming a result.
 
@@ -157,7 +157,7 @@ Successful parsing establishes that the captured bytes encode a private key supp
 
 `WithEvidence(256)` caps **each capture's copied bytes**, not total evidence memory or the number of findings. `Capture.Length` retains the full source span length; `DataTruncated` marks a shortened `Data` copy. Use separate input, time, and workload limits. Capture-bound strings retain all occurrences when evidence is enabled, even with `WithFastScan`, so proximity correlation has the occurrences it needs.
 
-By default, capture bytes and finding containers belong to the returned result. They remain valid after the input is changed or the scanner is reused or closed; retain results only as long as needed. Starting in v0.10.0, `WithBorrowedEvidence(true)` aliases `Capture.Data` directly onto the caller's scanned input slice with three-index capacity clipping and pools evidence containers on the scanner; keep the input buffer immutable and do not reuse the result after the input buffer changes or is recycled. `AppendEvidenceJSON` and `WriteEvidenceJSON` serialize evidence findings without reflection.
+By default, capture bytes and finding containers belong to the returned result. They remain valid after the input is changed or the scanner is reused or closed; retain results only as long as needed. Starting in v0.10.0, `WithBorrowedEvidence(true)` aliases `Capture.Data` directly onto the caller's scanned input slice with three-index capacity clipping and pools evidence containers on the scanner; keep the input buffer immutable while using the result. Borrowed evidence expires when the scanner starts another scan or closes. `AppendEvidenceJSON` and `WriteEvidenceJSON` serialize evidence findings without reflection.
 
 Read findings from `result.Evidence[ruleName][declarationName]`. Each finding has an anchor and a `Fields` map whose values are candidate capture slices. `Capture.Offset` and `Capture.Length` identify source bytes; `Pattern` and `Group` identify the extraction rule. Check `RuleResults` or `MatchedRules` when deciding which rule findings to act on, and treat captured values as sensitive data.
 
@@ -188,9 +188,11 @@ Context-aware compilation and scan methods accept a `context.Context`. Cancellat
 
 The reader example uses `limit + 1` to detect oversize input. Reading exactly the limit and scanning that prefix could miss a pattern or change a `filesize` condition. A `LimitReader` bounds bytes read; it cannot unblock a stalled underlying reader. Give network readers their own transport deadline.
 
+{release.format >= 22 && <p><code>ScanFileWithContext</code> checks cancellation between buffered file reads and during evaluation.</p>}
+
 For repetitive inputs, match limits can bound the number of recorded string occurrences. `WithMaxMatches` and `WithMaxMatchSpan` address different costs: occurrence counts and the bytes considered for an individual regex match. Limiting matches can affect conditions that depend on counts or offsets.
 
-{release.format >= 22 && <p><code>WithMaxMatches</code> caps distinct pattern and offset pairs per rule. The first excess occurrence returns <code>ErrMatchLimitExceeded</code> when the callback is nil. With a callback, the scanner reports the rule name and the limit plus one, then continues with retained occurrences.</p>}
+{release.format >= 22 && <p><code>WithMaxMatches</code> caps distinct pattern and offset pairs per rule. The first excess occurrence returns <code>ErrMatchLimitExceeded</code> when the callback is nil. With a callback, the scanner reports the rule name and the limit plus one once per rule, then continues with retained occurrences.</p>}
 
 <p>See the <a href={`https://pkg.go.dev/github.com/cawalch/go-yara@${release.version}/compiler#Scanner`}>scanner API reference</a> for context-aware methods, hooks, and limit options.</p>
 
