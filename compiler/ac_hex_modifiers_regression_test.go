@@ -198,19 +198,6 @@ rule NocaseWrap { strings: $d = "axcdef" nocase condition: $d }
 			t.Fatalf("expected transitions32 upgrade on clone overflow (t32=%d t16=%d)", len(flat32.transitions32), len(flat32.transitions16))
 		}
 		assertMatches(t, flat32)
-
-		// 5. Dense construction path (insertPatternEdgesDenseFrom + buildFailureLinks).
-		dense := &acAutomaton{
-			states: []acState{{failure: -1}},
-		}
-		for i := range dense.states[0].transitions {
-			dense.states[0].transitions[i] = -1
-		}
-		addMixed(t, dense, 0)
-		if err := dense.Compile(); err != nil {
-			t.Fatal(err)
-		}
-		assertMatches(t, dense)
 	})
 }
 

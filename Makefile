@@ -12,11 +12,11 @@ BIN_DIR ?= ./bin
 
 build:
 	@mkdir -p $(BIN_DIR)
-	go build -trimpath -o $(BIN_DIR)/go-yara ./cmd
+	go build -trimpath -o $(BIN_DIR)/go-yara ./cmd/go-yara
 
 build-simd:
 	@mkdir -p $(BIN_DIR)
-	GOEXPERIMENT=simd go build -trimpath -o $(BIN_DIR)/go-yara ./cmd
+	GOEXPERIMENT=simd go build -trimpath -o $(BIN_DIR)/go-yara ./cmd/go-yara
 
 clean:
 	rm -rf $(BIN_DIR) profiles/*.out benchmarks/*.txt coverage.out coverage.html *.test go-yara-diff-findings.jsonl

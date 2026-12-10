@@ -2,25 +2,12 @@ package compiler
 
 import (
 	"errors"
-	"fmt"
 	"math"
 	"slices"
 	"sync"
 
 	"github.com/cawalch/go-yara/regex"
 )
-
-// acState represents a state in the Aho-Corasick automaton
-// Using struct-of-arrays layout for better cache locality
-type acState struct {
-	// Transition table (256 possible byte values)
-	transitions [256]int32 // -1 means no transition, >=0 is state index
-	// Failure link
-	failure int32
-	// Output information
-	outputStart int32
-	outputEnd   int32
-}
 
 // acTrieState is a compact construction state used during sparse trie building.
 type acTrieState struct {
@@ -38,11 +25,6 @@ type acTrieEdge struct {
 
 // acAutomaton represents the high-performance Aho-Corasick automaton
 type acAutomaton struct {
-	// Trie construction states (1 KiB each). Retained for compatibility with
-	// direct ac.states manipulation in whitebox tests; standard construction
-	// uses the compact sparse trie fields below and releases them on Compile.
-	states []acState
-
 	trieStates  []acTrieState
 	trieEdges   []acTrieEdge
 	trieRoot    *[256]int32
@@ -61,8 +43,7 @@ type acAutomaton struct {
 	teddy     teddyPrefilter
 	teddyGate *corpusTeddyPrefilter
 
-	// Flattened transition table. If len(states) <= 65536, transitions16 is populated
-	// and transitions32 is nil. If len(states) > 65536, transitions32 is populated.
+	// Uncompressed transition rows use 16-bit entries for up to 65,536 states.
 	transitions16 [][256]uint16
 	transitions32 [][256]int32
 
@@ -86,16 +67,15 @@ type acAutomaton struct {
 	// the construction states are released (8 bytes per state).
 	outputRanges [][2]int32
 
-	// stateCount preserves len(states) across the release; stateHint carries
+	// stateCount records the final table size, including clones. stateHint carries
 	// the construction-time capacity estimate for deferred automatons that
 	// have not built their trie yet.
 	stateCount int
 	stateHint  int
 
 	// Compilation state
-	compiledOnce  sync.Once
-	compiled      bool
-	compactStates bool
+	compiledOnce sync.Once
+	compiled     bool
 
 	// deferred marks per-rule automatons whose trie and transition tables are
 	// materialized lazily on the first local search. compiledOnce guards that
@@ -216,20 +196,8 @@ func (ac *acAutomaton) addStringToAutomaton(config stringConfig) error {
 	if ac.deferred {
 		return nil
 	}
-	ac.insertPatternEdges(config, stringIndex)
+	ac.insertPatternEdges(0, patternData, stringIndex)
 	return nil
-}
-
-// insertPatternEdges walks a pattern from the root, creating or reusing trie
-// states, and registers the pattern's output on the terminal state. It runs
-// before failure links are built, for both eager and deferred construction.
-func (ac *acAutomaton) insertPatternEdges(config stringConfig, stringIndex int32) {
-	if ac.trieRoot == nil {
-		// Fallback for legacy ac.states mutations in whitebox tests.
-		ac.insertPatternEdgesDense(config, stringIndex)
-		return
-	}
-	ac.insertPatternEdgesFrom(0, config, stringIndex)
 }
 
 func (ac *acAutomaton) lookupSparseVariants(currentState int32, variants [2]byte, n int) (int32, int32) {
@@ -254,9 +222,11 @@ func (ac *acAutomaton) lookupSparseVariants(currentState int32, variants [2]byte
 	return t0, t1
 }
 
-func (ac *acAutomaton) insertPatternEdgesFrom(currentState int32, config stringConfig, stringIndex int32) {
-	noCase := config.Flags&regex.FlagsNoCase != 0
-	for idx, b := range config.Data {
+// Case-insensitive patterns can share edges with case-sensitive patterns.
+// PopulateMatchContext verifies the matched bytes for case-sensitive strings.
+func (ac *acAutomaton) insertPatternEdges(currentState int32, data []byte, stringIndex int32) {
+	noCase := ac.strings[stringIndex].Flags&regex.FlagsNoCase != 0
+	for idx, b := range data {
 		var variants [2]byte
 		n := 1
 		variants[0] = b
@@ -273,9 +243,7 @@ func (ac *acAutomaton) insertPatternEdgesFrom(currentState int32, config stringC
 		// case-sensitive patterns), insert the remaining suffix down both
 		// branches so neither case drops this nocase pattern.
 		if n == 2 && t0 != -1 && t1 != -1 && t0 != t1 {
-			branch := config
-			branch.Data = config.Data[idx+1:]
-			ac.insertPatternEdgesFrom(t1, branch, stringIndex)
+			ac.insertPatternEdges(t1, data[idx+1:], stringIndex)
 			currentState = t0
 			continue
 		}
@@ -341,86 +309,6 @@ func (ac *acAutomaton) addSparseEdge(state int32, b byte, nextState int32) {
 	ac.trieStates[state].firstEdge = edgeIdx
 }
 
-func (ac *acAutomaton) insertPatternEdgesDense(config stringConfig, stringIndex int32) {
-	ac.insertPatternEdgesDenseFrom(0, config, stringIndex)
-}
-
-func (ac *acAutomaton) insertPatternEdgesDenseFrom(currentState int32, config stringConfig, stringIndex int32) {
-	noCase := config.Flags&regex.FlagsNoCase != 0
-	for idx, b := range config.Data {
-		// For nocase strings the pattern is already lowercased; register both
-		// ASCII cases of each alphabetic byte so the shared automaton fires on
-		// any case. Case-sensitive strings keep a single transition. Because
-		// trie states are shared, a case-sensitive string can end up reachable
-		// via a nocase string's dual transitions; PopulateMatchContext re-verifies
-		// the matched bytes (case-sensitively for case-sensitive strings) to
-		// reject those false candidates.
-		var variants [2]byte
-		n := 1
-		variants[0] = b
-		if noCase {
-			if flipped := flipASCIICase(b); flipped != b {
-				variants[1] = flipped
-				n = 2
-			}
-		}
-
-		t0 := ac.states[currentState].transitions[variants[0]]
-		t1 := int32(-1)
-		if n == 2 {
-			t1 = ac.states[currentState].transitions[variants[1]]
-		}
-		if n == 2 && t0 != -1 && t1 != -1 && t0 != t1 {
-			branch := config
-			branch.Data = config.Data[idx+1:]
-			ac.insertPatternEdgesDenseFrom(t1, branch, stringIndex)
-			currentState = t0
-			continue
-		}
-
-		nextState := t0
-		if nextState == -1 {
-			nextState = t1
-		}
-		if nextState == -1 {
-			// Create new state
-			newState := acState{
-				transitions: [256]int32{},
-				failure:     -1,
-				outputStart: 0,
-				outputEnd:   0,
-			}
-			for i := range newState.transitions {
-				newState.transitions[i] = -1
-			}
-			// Dense rows exceed 1 KiB each. Above 32 MiB, double capacity
-			// to avoid repeated copies at the slice runtime's smaller growth
-			// factor. Compile releases the unused capacity.
-			if len(ac.states) == cap(ac.states) && len(ac.states) >= 32768 {
-				states := make([]acState, len(ac.states), len(ac.states)*2)
-				copy(states, ac.states)
-				ac.states = states
-				ac.compactStates = true
-			}
-			ac.states = append(ac.states, newState)
-			nextState = mustACIndex(len(ac.states) - 1)
-		}
-		// Point every variant at the resolved state (skip those already bound).
-		for k := 0; k < n; k++ {
-			if ac.states[currentState].transitions[variants[k]] == -1 {
-				ac.states[currentState].transitions[variants[k]] = nextState
-			}
-		}
-		currentState = nextState
-	}
-
-	// Add output for the final state. Multiple patterns can share the same
-	// terminal state (for example, identical strings in different rules).
-	// Preserve the existing range by copying it to a new contiguous range.
-	st := &ac.states[currentState]
-	ac.outputs = appendACOutput(ac.outputs, &st.outputStart, &st.outputEnd, stringIndex)
-}
-
 // Compile compiles the optimized automaton. For deferred automatons it is
 // idempotent: it materializes the trie and tables immediately if a search has
 // not already done so.
@@ -435,25 +323,7 @@ func (ac *acAutomaton) Compile() error {
 			compileErr = errors.New("already compiled")
 			return
 		}
-		if ac.trieRoot != nil {
-			if err := ac.compileSparseTrie(); err != nil {
-				compileErr = err
-				return
-			}
-		} else {
-			if err := ac.compileDense(); err != nil {
-				compileErr = err
-				return
-			}
-		}
-		filter := newTeddyPrefilter(ac.strings)
-		if gate, ok := filter.(*corpusTeddyPrefilter); ok {
-			ac.teddyGate = gate
-			ac.teddy = gate.teddyPrefilter
-		} else {
-			ac.teddy = filter
-		}
-		ac.compiled = true
+		compileErr = ac.compileTrie()
 	})
 
 	return compileErr
@@ -482,10 +352,8 @@ func (ac *acAutomaton) buildDeferred() {
 
 	// Trie states are bounded by the total pattern length (plus the root).
 	capacity := 1
-	totalOutputs := 0
 	for _, info := range ac.strings {
 		capacity += len(info.Data)
-		totalOutputs++
 	}
 	capacity = max(capacity, ac.stateHint)
 	trieStates := make([]acTrieState, 1, capacity)
@@ -497,62 +365,17 @@ func (ac *acAutomaton) buildDeferred() {
 	ac.trieStates = trieStates
 	ac.trieEdges = make([]acTrieEdge, 0, max(capacity-1, 0))
 	ac.trieRoot = trieRoot
-	ac.trieOutputs = make([]int32, 0, totalOutputs)
-	ac.compactStates = false
+	ac.trieOutputs = make([]int32, 0, len(ac.strings))
 
-	for i := range ac.strings {
-		info := ac.strings[i]
-		ac.insertPatternEdges(stringConfig{
-			Identifier: info.Identifier,
-			Data:       info.Data,
-			IsHex:      info.IsHex,
-			IsRegex:    info.IsRegex,
-			Flags:      info.Flags,
-		}, mustACIndex(i))
+	for i, info := range ac.strings {
+		ac.insertPatternEdges(0, info.Data, mustACIndex(i))
 	}
 
-	if err := ac.compileSparseTrie(); err != nil {
-		ac.buildErr = err
-		return
-	}
-	filter := newTeddyPrefilter(ac.strings)
-	if gate, ok := filter.(*corpusTeddyPrefilter); ok {
-		ac.teddyGate = gate
-		ac.teddy = gate.teddyPrefilter
-	} else {
-		ac.teddy = filter
-	}
-	ac.compiled = true
-}
-
-func (ac *acAutomaton) compileDense() error {
-	// Compact doubled construction buffers before allocating the flat scan
-	// table. Keep small buffers reusable without another allocation.
-	if ac.compactStates && cap(ac.states) > len(ac.states) {
-		states := make([]acState, len(ac.states))
-		copy(states, ac.states)
-		ac.states = states
-	}
-	ac.compactStates = false
-	ac.collectRootBytes()
-
-	if err := ac.buildFailureLinks(); err != nil {
-		return fmt.Errorf("building failure links: %w", err)
-	}
-	ac.closeTransitions()
-	ac.buildFlatTransitions()
-	return nil
+	ac.buildErr = ac.compileTrie()
 }
 
 func (ac *acAutomaton) collectRootBytes() {
-	if ac.trieRoot != nil {
-		ac.collectRootBytesFromRow(ac.trieRoot)
-		return
-	}
-	ac.collectRootBytesFromRow(&ac.states[0].transitions)
-}
-
-func (ac *acAutomaton) collectRootBytesFromRow(root *[256]int32) {
+	root := ac.trieRoot
 	ac.rootBytes = ac.rootBytes[:0]
 	ac.rootLanes = ac.rootLanes[:0]
 	for byteVal, nextState := range root {
@@ -576,33 +399,6 @@ func (ac *acAutomaton) collectRootBytesFromRow(root *[256]int32) {
 	}
 }
 
-func (ac *acAutomaton) failureState(current int32, byteVal byte) int32 {
-	failure := ac.states[current].failure
-	for failure != -1 && ac.states[failure].transitions[byteVal] == -1 {
-		failure = ac.states[failure].failure
-	}
-	if failure != -1 {
-		return ac.states[failure].transitions[byteVal]
-	}
-	return 0
-}
-
-// mergeFailureOutput merges output from the failure state to the current state.
-func (ac *acAutomaton) mergeFailureOutput(state int32) {
-	failState := ac.states[ac.states[state].failure]
-	if failState.outputStart != failState.outputEnd {
-		// Copy both ranges into a new contiguous range. Output ranges for other
-		// states may have been appended between this state's original range and
-		// the current end of the flat output storage.
-		stateOutput := slices.Clone(ac.outputs[ac.states[state].outputStart:ac.states[state].outputEnd])
-		failOutput := ac.outputs[failState.outputStart:failState.outputEnd]
-		ac.states[state].outputStart = mustACIndex(len(ac.outputs))
-		ac.outputs = append(ac.outputs, stateOutput...)
-		ac.outputs = append(ac.outputs, failOutput...)
-		ac.states[state].outputEnd = mustACIndex(len(ac.outputs))
-	}
-}
-
 func mustACIndex(value int) int32 {
 	if value < 0 || value > math.MaxInt32 {
 		panic("Aho-Corasick index exceeds int32 capacity")
@@ -610,16 +406,16 @@ func mustACIndex(value int) int32 {
 	return int32(value)
 }
 
-// compileSparseTrie builds failure links, merges outputs, and emits the closed
+// compileTrie builds failure links, merges outputs, and emits the closed
 // flat or byte-equivalence-class transition table directly from the sparse
 // trie representation in a single BFS pass, then releases the trie buffers.
-func (ac *acAutomaton) compileSparseTrie() error {
+func (ac *acAutomaton) compileTrie() error {
 	numStates := len(ac.trieStates)
 	if numStates == 0 || ac.trieRoot == nil {
 		return errors.New("no states in automaton")
 	}
 
-	ac.collectRootBytesFromRow(ac.trieRoot)
+	ac.collectRootBytes()
 	var classMap, classRep [256]byte
 	numClasses := 256
 	if numStates > 16384 {
@@ -653,6 +449,15 @@ func (ac *acAutomaton) compileSparseTrie() error {
 	ac.trieEdges = nil
 	ac.trieRoot = nil
 	ac.trieOutputs = nil
+
+	filter := newTeddyPrefilter(ac.strings)
+	if gate, ok := filter.(*corpusTeddyPrefilter); ok {
+		ac.teddyGate = gate
+		ac.teddy = gate.teddyPrefilter
+	} else {
+		ac.teddy = filter
+	}
+	ac.compiled = true
 	return nil
 }
 
@@ -1198,181 +1003,6 @@ func mixAC64(a, b uint64) uint64 {
 	return x ^ (x >> 31)
 }
 
-type denseFailureCloner struct {
-	ac     *acAutomaton
-	queue  []int32
-	seen   []bool
-	clones map[acCloneKey]int32
-}
-
-func (c *denseFailureCloner) resolve(nextState, targetFail int32) int32 {
-	if !c.seen[nextState] {
-		c.seen[nextState] = true
-		c.ac.states[nextState].failure = targetFail
-		c.queue = append(c.queue, nextState)
-		return nextState
-	}
-	if c.ac.states[nextState].failure == targetFail {
-		return nextState
-	}
-	key := acCloneKey{orig: nextState, fail: targetFail}
-	if cloneIdx, exists := c.clones[key]; exists {
-		return cloneIdx
-	}
-	cloneIdx := mustACIndex(len(c.ac.states))
-	if c.clones == nil {
-		c.clones = make(map[acCloneKey]int32)
-	}
-	c.clones[key] = cloneIdx
-	if len(c.ac.states) == cap(c.ac.states) && len(c.ac.states) >= 32768 {
-		states := make([]acState, len(c.ac.states), len(c.ac.states)*2)
-		copy(states, c.ac.states)
-		c.ac.states = states
-		c.ac.compactStates = true
-	}
-	clone := c.ac.states[nextState]
-	clone.failure = targetFail
-	c.ac.states = append(c.ac.states, clone)
-	c.seen = slices.Grow(c.seen, 1)
-	c.seen = c.seen[:len(c.seen)+1]
-	c.seen[cloneIdx] = true
-	c.queue = append(c.queue, cloneIdx)
-	return cloneIdx
-}
-
-// buildFailureLinks builds failure links for the optimized automaton
-func (ac *acAutomaton) buildFailureLinks() error {
-	if len(ac.states) == 0 {
-		return errors.New("no states in automaton")
-	}
-
-	cloner := denseFailureCloner{
-		ac:    ac,
-		queue: make([]int32, 0, len(ac.states)),
-		seen:  make([]bool, len(ac.states)),
-	}
-	cloner.seen[0] = true
-	for _, nextState := range &ac.states[0].transitions {
-		if nextState != -1 && !cloner.seen[nextState] {
-			cloner.seen[nextState] = true
-			ac.states[nextState].failure = 0
-			cloner.queue = append(cloner.queue, nextState)
-		}
-	}
-
-	for head := 0; head < len(cloner.queue); head++ {
-		current := cloner.queue[head]
-		ac.mergeFailureOutput(current)
-		for byteVal := range 256 {
-			nextState := ac.states[current].transitions[byteVal]
-			if nextState == -1 {
-				continue
-			}
-			targetFail := ac.failureState(current, byte(byteVal))
-			if resolved := cloner.resolve(nextState, targetFail); resolved != nextState {
-				ac.states[current].transitions[byteVal] = resolved
-			}
-		}
-	}
-
-	return nil
-}
-
-// closeTransitions converts the goto table from the sparse Aho-Corasick form,
-// where a missing edge is -1 and the scan follows failure links at run time, to
-// the full deterministic form, where every (state, byte) pair has an explicit
-// target.
-//
-// The scan is the whole cost on large inputs — on a 16KB event it was 99% of
-// Matches(), split between the SearchIter loop and findNextState's failure
-// walk — so paying once at compile time to make the per-byte step a single
-// indexed load is a large win. This costs no extra memory: acState.transitions
-// is already a dense [256]int32.
-//
-// Must run after buildFailureLinks, and after collectRootBytes, which
-// distinguishes real root edges by their -1 absence.
-func (ac *acAutomaton) closeTransitions() {
-	// Breadth-first from the root so a state's failure target, which is always
-	// strictly shallower, is closed before the state itself.
-	//
-	// The seen guard is required, not defensive: case-insensitive strings point
-	// several byte values at the same next state, so a state is reachable more
-	// than once and an unguarded walk re-enqueues it without bound.
-	queue := make([]int32, 0, len(ac.states))
-	seen := make([]bool, len(ac.states))
-	seen[0] = true
-	for b := range ac.states[0].transitions {
-		next := ac.states[0].transitions[b]
-		if next == -1 {
-			// A miss at the root restarts the scan at the root.
-			ac.states[0].transitions[b] = 0
-			continue
-		}
-		if !seen[next] {
-			seen[next] = true
-			queue = append(queue, next)
-		}
-	}
-	for head := 0; head < len(queue); head++ {
-		state := queue[head]
-		failure := max(ac.states[state].failure, 0)
-		for b := range ac.states[state].transitions {
-			next := ac.states[state].transitions[b]
-			if next == -1 {
-				ac.states[state].transitions[b] = ac.states[failure].transitions[b]
-				continue
-			}
-			if !seen[next] {
-				seen[next] = true
-				queue = append(queue, next)
-			}
-		}
-	}
-}
-
-// buildFlatTransitions allocates the flat scan table, extracts the per-state
-// output ranges, and releases the construction states. After this call the
-// flat table, outputRanges, and hasOutput are authoritative: releasing the
-// 1,036-byte construction states cuts retained automaton memory by roughly
-// two thirds for 16-bit tables (1,548 -> 521 bytes per state) while the
-// search kernels keep their single indexed load per byte.
-func (ac *acAutomaton) buildFlatTransitions() {
-	numStates := len(ac.states)
-	if numStates == 0 {
-		return
-	}
-	ac.hasOutput = make([]bool, numStates)
-	ac.outputRanges = make([][2]int32, numStates)
-	for i := range ac.states {
-		start, end := ac.states[i].outputStart, ac.states[i].outputEnd
-		if start != end {
-			ac.hasOutput[i] = true
-		}
-		ac.outputRanges[i] = [2]int32{start, end}
-	}
-
-	if numStates <= 65536 {
-		flat := make([][256]uint16, numStates)
-		for s := range ac.states {
-			transitions := &ac.states[s].transitions
-			row := &flat[s]
-			for b := range 256 {
-				row[b] = uint16(transitions[b]) //checkednarrow:ignore guarded by numStates <= 65536
-			}
-		}
-		ac.transitions16 = flat
-	} else {
-		flat := make([][256]int32, numStates)
-		for s := range ac.states {
-			flat[s] = ac.states[s].transitions
-		}
-		ac.transitions32 = flat
-	}
-
-	ac.stateCount = numStates
-	ac.states = nil
-}
-
 // AddStringWithFlags adds a string and records regex VM flags alongside metadata
 //
 //nolint:revive // argument-limit: API surface
@@ -1409,20 +1039,9 @@ func (ac *acAutomaton) ReserveStates(n int) {
 		}
 		return
 	}
-	if ac.trieRoot != nil {
-		if n > 0 && cap(ac.trieStates) < n {
-			ac.trieStates = slices.Grow(ac.trieStates, n-len(ac.trieStates))
-		}
-		return
+	if ac.trieRoot != nil && cap(ac.trieStates) < n {
+		ac.trieStates = slices.Grow(ac.trieStates, n-len(ac.trieStates))
 	}
-	if n > 0 && cap(ac.states) < n {
-		ac.states = slices.Grow(ac.states, n-len(ac.states))
-	}
-}
-
-// BuildFailureLinks builds the failure links for the automaton
-func (ac *acAutomaton) BuildFailureLinks() error {
-	return ac.buildFailureLinks()
 }
 
 // Validate checks if the automaton is correctly constructed
@@ -1436,7 +1055,7 @@ func (ac *acAutomaton) Validate() error {
 	}
 	hasFlatTable := len(ac.transitions16) > 0 || len(ac.transitions32) > 0 ||
 		len(ac.flatClass16) > 0 || len(ac.flatClass32) > 0
-	hasConstructionStates := len(ac.states) > 0 || len(ac.trieStates) > 0
+	hasConstructionStates := len(ac.trieStates) > 0
 	// Deferred automatons hold pattern metadata before their first local
 	// search; released construction states are equally valid once a flat
 	// table exists.
@@ -1474,7 +1093,6 @@ func (ac *acAutomaton) Clone() *acAutomaton {
 		*classRoot32Copy = *ac.classRoot32
 	}
 	newAC := &acAutomaton{
-		states:        slices.Clone(ac.states),
 		trieStates:    slices.Clone(ac.trieStates),
 		trieEdges:     slices.Clone(ac.trieEdges),
 		trieRoot:      trieRootCopy,
@@ -1554,9 +1172,6 @@ func (ac *acAutomaton) GetStateCount() int {
 	if len(ac.trieStates) > 0 {
 		return len(ac.trieStates)
 	}
-	if len(ac.states) > 0 {
-		return len(ac.states)
-	}
 	if ac.stateCount > 0 {
 		return ac.stateCount
 	}
@@ -1592,8 +1207,7 @@ func (ac *acAutomaton) EstimateMemoryUsage() int {
 		ac.buildMu.Lock()
 		defer ac.buildMu.Unlock()
 	}
-	stateMemory := len(ac.states) * (256*4 + 8) // transitions + failure + output indices
-	stateMemory += len(ac.trieStates)*12 + len(ac.trieEdges)*12
+	stateMemory := len(ac.trieStates)*12 + len(ac.trieEdges)*12
 	if ac.trieRoot != nil {
 		stateMemory += 256 * 4
 	}
@@ -1617,33 +1231,16 @@ func (ac *acAutomaton) EstimateMemoryUsage() int {
 
 // Reset clears the automaton for reuse
 func (ac *acAutomaton) Reset() {
-	ac.compactStates = false
 	// Restore the root state. Compile releases the construction slice, so a
 	// compiled automaton starts from a fresh allocation; a deferred automaton
 	// keeps deferring (no trie states) after reset.
-	switch {
-	case ac.deferred:
-		ac.states = nil
+	if ac.deferred {
 		ac.trieStates = nil
 		ac.trieEdges = nil
 		ac.trieRoot = nil
 		ac.trieOutputs = nil
-	case ac.states != nil && ac.trieRoot == nil:
-		ac.states = ac.states[:1] // Keep root state
-		for i := range ac.states[0].transitions {
-			ac.states[0].transitions[i] = -1
-		}
-		ac.states[0].failure = -1
-		ac.states[0].outputStart = 0
-		ac.states[0].outputEnd = 0
-	default:
-		ac.states = nil
-		if len(ac.trieStates) == 0 {
-			ac.trieStates = make([]acTrieState, 1)
-		} else {
-			ac.trieStates = ac.trieStates[:1]
-		}
-		ac.trieStates[0] = acTrieState{firstEdge: -1}
+	} else {
+		ac.trieStates = append(ac.trieStates[:0], acTrieState{firstEdge: -1})
 		ac.trieEdges = ac.trieEdges[:0]
 		ac.trieOutputs = ac.trieOutputs[:0]
 		if ac.trieRoot == nil {

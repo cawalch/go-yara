@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -272,6 +273,70 @@ rule MmapEvidence {
 	}
 	if int(matches[0].Offset) != offset {
 		t.Fatalf("offset = %d, want %d", matches[0].Offset, offset)
+	}
+}
+
+func TestScanFileWithContext_ContiguousResults(t *testing.T) {
+	program, err := NewCompiler().CompileSource(`
+rule token_at_offset {
+  strings:
+    $a = /token=([a-z]+)/ capture(value=1)
+  condition:
+    uint8(65536) == 33 and $a at 65537
+}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name     string
+		size     int
+		borrowed bool
+	}{
+		{name: "small", size: 96 * 1024},
+		{name: "mapped", size: fs.MinMmapFileSize},
+		{name: "borrowed", size: fs.MinMmapFileSize, borrowed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := bytes.Repeat([]byte("."), tc.size)
+			copy(data[65536:], "!token=alpha!")
+			path := filepath.Join(t.TempDir(), "input")
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			wantScanner := program.NewScanner(WithEvidence(16), WithMatchData(16), WithMatchContext(1, 1))
+			defer wantScanner.Close()
+			want, err := wantScanner.Scan(data)
+			if err != nil || len(want.MatchedRules) != 1 {
+				t.Fatalf("Scan returned %v, %v", want, err)
+			}
+			scanner := program.NewScanner(WithEvidence(16), WithMatchData(16), WithMatchContext(1, 1), WithBorrowedEvidence(tc.borrowed))
+			defer scanner.Close()
+			for _, ctx := range []context.Context{context.Background(), t.Context()} {
+				got, err := scanner.ScanFileWithContext(ctx, path)
+				if err != nil || !reflect.DeepEqual(got, want) {
+					t.Fatalf("ScanFileWithContext (cancellable %t) returned %+v, %v; want %+v", ctx.Done() != nil, got, err, want)
+				}
+			}
+		})
+	}
+}
+
+func TestReadScanFile_CancellationBetweenReads(t *testing.T) {
+	const fileSize = 4 * 1024 * 1024
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	reads := 0
+	reader := hookTestReader(func(p []byte) (int, error) {
+		reads++
+		if len(p) >= fileSize {
+			t.Fatalf("read buffer of %d bytes covers the entire %d-byte input", len(p), fileSize)
+		}
+		cancel()
+		return len(p), nil
+	})
+	got, err := readScanFile(ctx, reader, fileSize)
+	if len(got) != 0 || !errors.Is(err, context.Canceled) || reads != 1 {
+		t.Fatalf("readScanFile returned %d bytes and %v after %d reads", len(got), err, reads)
 	}
 }
 

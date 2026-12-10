@@ -14,46 +14,44 @@ import (
 // of this file per the #311 acceptance criteria.
 
 func TestReserveCapacityHelpers(t *testing.T) {
-	// Start from a zero-capacity automaton so the grow branches are reachable.
-	ac := &acAutomaton{}
-	ac.ReserveStrings(4)
-	if cap(ac.strings) < 4 {
-		t.Fatalf("ReserveStrings(4) cap = %d, want >= 4", cap(ac.strings))
+	ac := newacAutomaton()
+	ac.ReserveStrings(16)
+	if cap(ac.strings) < 16 {
+		t.Fatalf("ReserveStrings(16) cap = %d, want >= 16", cap(ac.strings))
 	}
 	ac.ReserveStates(8)
-	if cap(ac.states) < 8 {
-		t.Fatalf("ReserveStates(8) cap = %d, want >= 8", cap(ac.states))
+	if cap(ac.trieStates) < 8 {
+		t.Fatalf("ReserveStates(8) cap = %d, want >= 8", cap(ac.trieStates))
 	}
 	deferred := newDeferredAutomaton(1)
 	deferred.ReserveStates(64)
-	if deferred.stateHint != 64 || deferred.states != nil {
-		t.Fatalf("ReserveStates(deferred) hint = %d, states = %v, want hint 64 and no states", deferred.stateHint, deferred.states)
+	if deferred.stateHint != 64 || deferred.trieStates != nil {
+		t.Fatalf("ReserveStates(deferred) hint = %d, states = %v, want hint 64 and no states", deferred.stateHint, deferred.trieStates)
 	}
 }
 
 func TestEstimateMemoryUsage(t *testing.T) {
-	ac := &acAutomaton{}
-	ac.states = make([]acState, 3)
-	ac.hasOutput = make([]bool, 3)
-	ac.outputs = make([]int32, 5)
-	ac.strings = make([]acStringInfo, 2)
-	ac.outputRanges = make([][2]int32, 3)
-
-	want := 3*(256*4+8) + 3 + 3*8 + 5*4 + 2*64
-	if got := ac.EstimateMemoryUsage(); got != want {
-		t.Fatalf("EstimateMemoryUsage = %d, want %d", got, want)
+	ac := newacAutomaton()
+	if err := ac.AddString("$a", []byte("ab"), false, false); err != nil {
+		t.Fatal(err)
 	}
 
-	ac.transitions16 = make([][256]uint16, 3)
-	want16 := 3*(256*4+8) + 3*256*2 + 3 + 3*8 + 5*4 + 2*64
-	if got := ac.EstimateMemoryUsage(); got != want16 {
+	// Three trie nodes, one non-root edge, a root row, one output, and one string.
+	want := 3*12 + 12 + 256*4 + 4 + 64
+	if got := ac.EstimateMemoryUsage(); got != want {
+		t.Fatalf("EstimateMemoryUsage before compile = %d, want %d", got, want)
+	}
+	if err := ac.Compile(); err != nil {
+		t.Fatal(err)
+	}
+
+	const metadata = 3 + 3*8 + 4 + 64 // output flags, ranges, outputs, and string
+	if got, want16 := ac.EstimateMemoryUsage(), 3*256*2+metadata; got != want16 {
 		t.Fatalf("EstimateMemoryUsage(16) = %d, want %d", got, want16)
 	}
-
 	ac.transitions16 = nil
 	ac.transitions32 = make([][256]int32, 3)
-	want32 := 3*(256*4+8) + 3*256*4 + 3 + 3*8 + 5*4 + 2*64
-	if got := ac.EstimateMemoryUsage(); got != want32 {
+	if got, want32 := ac.EstimateMemoryUsage(), 3*256*4+metadata; got != want32 {
 		t.Fatalf("EstimateMemoryUsage(32) = %d, want %d", got, want32)
 	}
 }
@@ -109,41 +107,26 @@ func TestSinglePatternIsDenseThreshold(t *testing.T) {
 	}
 }
 
-func TestRootIsDenseHelpers(t *testing.T) {
-	ac := newacAutomaton()
-	if err := ac.AddString("$a", []byte("abc"), false, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := ac.Compile(); err != nil {
-		t.Fatal(err)
-	}
-	dense := bytes.Repeat([]byte("a"), 64)
-	if !ac.rootIsDense16(dense) {
-		t.Fatal("rootIsDense16(dense) = false, want true")
-	}
-	if ac.rootIsDense16([]byte("zzzz")) {
-		t.Fatal("rootIsDense16(sparse) = true, want false")
-	}
-	// A single hit must not trip the >16 dense threshold.
-	if ac.rootIsDense16([]byte("azzz")) {
-		t.Fatal("rootIsDense16(one hit) = true, want false")
-	}
-	if !ac.rootIsDense(dense) {
-		t.Fatal("rootIsDense(dense) = false, want true")
-	}
-	if ac.rootIsDense([]byte("zzzz")) {
-		t.Fatal("rootIsDense(sparse) = true, want false")
-	}
-	if ac.rootIsDense([]byte("azzz")) {
-		t.Fatal("rootIsDense(one hit) = true, want false")
-	}
-	// Exactly 16 hits must stay below the >16 dense threshold.
-	sixteen := append(bytes.Repeat([]byte("a"), 16), bytes.Repeat([]byte("z"), 48)...)
-	if ac.rootIsDense16(sixteen) {
-		t.Fatal("rootIsDense16(16 hits) = true, want false")
-	}
-	if ac.rootIsDense(sixteen) {
-		t.Fatal("rootIsDense(16 hits) = true, want false")
+func TestRootRowIsDense(t *testing.T) {
+	var narrow [256]uint16
+	var wide [256]int32
+	narrow['a'], wide['a'] = 1, 1
+	for _, tc := range []struct {
+		data []byte
+		want bool
+	}{
+		{[]byte("zzzz"), false},
+		{[]byte("azzz"), false},
+		{bytes.Repeat([]byte("a"), 16), false},
+		{bytes.Repeat([]byte("a"), 17), true},
+		{append(bytes.Repeat([]byte("z"), 256), bytes.Repeat([]byte("a"), 17)...), false},
+	} {
+		if got := rootRowIsDense(&narrow, tc.data); got != tc.want {
+			t.Errorf("16-bit root density for %q = %t, want %t", tc.data, got, tc.want)
+		}
+		if got := rootRowIsDense(&wide, tc.data); got != tc.want {
+			t.Errorf("32-bit root density for %q = %t, want %t", tc.data, got, tc.want)
+		}
 	}
 }
 
@@ -465,8 +448,6 @@ func TestYieldMatchesWithCancelStringIndexBounds(t *testing.T) {
 //	1190:30,1191:41,
 //	1197:7,1197:29,
 //	1198:39
-//	1234:20        len(ac.states) > 0 at 0 is unreachable (the preceding guard
-//	               returns first).
 //	1329:34        len(transitions32) > 0 at 0 is guarded by the transitions16
 //	               selection above.
 //

@@ -32,7 +32,7 @@ func TestACConstructionGrowth(t *testing.T) {
 				}
 				grew := cap(grown.trieStates) > 1
 				if iteration == 0 && length == 65536 && !grew {
-					t.Fatal("large trie did not exercise doubled growth")
+					t.Fatal("large trie did not grow its state slice")
 				}
 				for _, ac := range []*acAutomaton{grown, reserved} {
 					if err := ac.Compile(); err != nil {
@@ -52,8 +52,7 @@ func TestACConstructionGrowth(t *testing.T) {
 				}
 				// Compile releases the construction states; every retained scan
 				// structure must still agree on the state count.
-				if grown.states != nil || reserved.states != nil ||
-					grown.trieStates != nil || reserved.trieStates != nil ||
+				if grown.trieStates != nil || reserved.trieStates != nil ||
 					grown.trieRoot != nil || reserved.trieRoot != nil {
 					t.Fatal("Compile retained construction states")
 				}

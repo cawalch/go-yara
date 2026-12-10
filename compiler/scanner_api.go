@@ -2,9 +2,12 @@ package compiler
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
+	"slices"
 
+	"github.com/cawalch/go-yara/internal/filemap"
 	"github.com/cawalch/go-yara/utils/fs"
 )
 
@@ -215,10 +218,11 @@ func (s *Scanner) ScanFile(filename string) (*ScanResult, error) {
 	return s.ScanFileWithContext(context.Background(), filename)
 }
 
-// ScanFileWithContext scans the given file.
-// For regular files >= 128 KB, it attempts to use zero-copy memory mapping via fs.MapFile.
-// Smaller regular files and mapping failures use a standard read or the reader
-// lane when the context is cancellable. Non-regular files use the reader lane.
+// ScanFileWithContext scans a regular file as one contiguous input, with the
+// same rule and evidence semantics as ScanWithContext. When supported, it
+// attempts to map files of at least 128 KiB unless evidence is borrowed.
+// It checks cancellation between buffered reads and during evaluation.
+// Non-regular files follow the limits of ScanReaderWithContext.
 func (s *Scanner) ScanFileWithContext(ctx context.Context, filename string) (*ScanResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -226,38 +230,61 @@ func (s *Scanner) ScanFileWithContext(ctx context.Context, filename string) (*Sc
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	info, statErr := os.Stat(filename)
-	if statErr == nil && info.Mode().IsRegular() && info.Size() >= fs.MinMmapFileSize && (s == nil || !s.evidenceBorrowed) {
-		data, cleanup, err := fs.MapFile(filename)
+	file, err := os.Open(filename) // #nosec G304,G703 - caller intentionally scans this path
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return s.ScanReaderWithContext(ctx, file)
+	}
+	if info.Size() >= fs.MinMmapFileSize && (s == nil || !s.evidenceBorrowed) {
+		data, cleanup, err := filemap.Map(file, info.Size())
 		if err == nil {
 			defer cleanup()
 			return s.ScanWithContext(ctx, data)
 		}
 	}
-	if statErr == nil && !info.Mode().IsRegular() {
-		// Devices, FIFOs, and sockets have no finite size. Stream them so an
-		// endless source (for example /dev/zero) cannot be read into memory
-		// without bound.
-		file, err := os.Open(filename) // #nosec G304 - caller intentionally scans this path
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = file.Close() }()
-		return s.ScanReaderWithContext(ctx, file)
-	}
-	if ctx.Done() == nil {
-		data, err := os.ReadFile(filename) // #nosec G304 - caller intentionally scans this path
-		if err != nil {
-			return nil, err
-		}
-		return s.ScanWithContext(ctx, data)
-	}
-	file, err := os.Open(filename) // #nosec G304 - caller intentionally scans this path
+	data, err := readScanFile(ctx, file, info.Size())
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = file.Close() }()
-	return s.ScanReaderWithContext(ctx, file)
+	return s.ScanWithContext(ctx, data)
+}
+
+func readScanFile(ctx context.Context, r io.Reader, size int64) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	const minReadSize = 512
+	const maxReadSize = 1024 * 1024
+	// Bound the initial allocation and reserve space for the EOF read.
+	capacity := int(max(minReadSize, min(size, maxReadSize)+1))
+	data := make([]byte, 0, capacity)
+	reader := contextReader{ctx: ctx, reader: r}
+	for {
+		end := len(data) + min(maxReadSize, cap(data)-len(data))
+		n, err := reader.Read(data[len(data):end])
+		data = data[:len(data)+n]
+		if errors.Is(err, io.EOF) {
+			return data, ctx.Err()
+		}
+		if err != nil {
+			return nil, err
+		}
+		// Some virtual regular files report size zero and require a larger
+		// read buffer even when we are near the end of the current allocation.
+		if remaining := cap(data) - len(data); remaining == 0 || size == 0 && remaining < minReadSize {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			data = slices.Grow(data, minReadSize)
+		}
+	}
 }
 
 type contextReader struct {

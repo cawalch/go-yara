@@ -152,11 +152,12 @@ rule large { condition: pe.calculate_checksum() == %d }`, wantSmall, wantMid, wa
 		}
 	}
 
-	// Mid (64 KiB < size < 128 KiB): full file/buffer compute checksum; reader and cancellable <128K fallback return undefined.
+	// Mid (64 KiB < size < 128 KiB): file and buffer scans compute the full checksum.
 	for label, fn := range map[string]func() (*ScanResult, error){
 		"mid/Scan":                  func() (*ScanResult, error) { return s.Scan(mid) },
 		"mid/ScanFile":              func() (*ScanResult, error) { return s.ScanFile(midPath) },
 		"mid/ScanFileCtxBackground": func() (*ScanResult, error) { return s.ScanFileWithContext(context.Background(), midPath) },
+		"mid/ScanFileCtxCancel":     func() (*ScanResult, error) { return s.ScanFileWithContext(ctx, midPath) },
 	} {
 		r, err := fn()
 		if err != nil || !r.RuleResults["mid"] || !r.RuleResults["def"] {
@@ -164,10 +165,9 @@ rule large { condition: pe.calculate_checksum() == %d }`, wantSmall, wantMid, wa
 		}
 	}
 	for label, fn := range map[string]func() (*ScanResult, error){
-		"mid/ScanReader":        func() (*ScanResult, error) { return s.ScanReader(bytes.NewReader(mid)) },
-		"mid/ScanFileCtxCancel": func() (*ScanResult, error) { return s.ScanFileWithContext(ctx, midPath) },
-		"large/ScanReader":      func() (*ScanResult, error) { return s.ScanReader(bytes.NewReader(large)) },
-		"large/ScanReaderCtx":   func() (*ScanResult, error) { return s.ScanReaderWithContext(ctx, bytes.NewReader(large)) },
+		"mid/ScanReader":      func() (*ScanResult, error) { return s.ScanReader(bytes.NewReader(mid)) },
+		"large/ScanReader":    func() (*ScanResult, error) { return s.ScanReader(bytes.NewReader(large)) },
+		"large/ScanReaderCtx": func() (*ScanResult, error) { return s.ScanReaderWithContext(ctx, bytes.NewReader(large)) },
 	} {
 		r, err := fn()
 		if err != nil || r.RuleResults["def"] {
@@ -175,7 +175,7 @@ rule large { condition: pe.calculate_checksum() == %d }`, wantSmall, wantMid, wa
 		}
 	}
 
-	// Large (>= 128 KiB): cancellable ScanFileWithContext uses mmap and computes full checksum.
+	// Large (>= 128 KiB): file scans still compute the full checksum when eligible for mmap.
 	for label, fn := range map[string]func() (*ScanResult, error){
 		"large/ScanFile":          func() (*ScanResult, error) { return s.ScanFile(largePath) },
 		"large/ScanFileCtxCancel": func() (*ScanResult, error) { return s.ScanFileWithContext(ctx, largePath) },

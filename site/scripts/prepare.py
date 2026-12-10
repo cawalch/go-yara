@@ -61,7 +61,13 @@ def prepare(ref, check_only):
                  "-run", "^(TestPCAPTransactionRules|TestPCAPConfigResponseExample|TestComparePCAP|TestCompareCorpus.*)$"], source, env=env)
         catalog = json.loads(run(["go", "run", str(SITE / "examples/catalog/main.go")], source, env=env))
         binary = temp / "go-yara"
-        run(["go", "build", "-o", str(binary), "./cmd"], source, env=env)
+        if (source / "cmd/go-yara").is_dir():
+            run(["go", "install", "./cmd/go-yara"], source, env={**env, "GOBIN": str(temp)})
+            banner = run([str(binary), "--version"], source, stderr=subprocess.STDOUT)
+            if not banner.startswith("go-yara version "):
+                raise ValueError(f"Unexpected installed CLI version: {banner!r}")
+        else:
+            run(["go", "build", "-o", str(binary), "./cmd"], source, env=env)
         if ref == "HEAD":
             dependency = run(["go", "list", "-m", "-f", "{{.Dir}}", "github.com/cawalch/go-pcap"], source, env=env).strip()
             fixtures = Path(dependency) / "testdata/deployments"

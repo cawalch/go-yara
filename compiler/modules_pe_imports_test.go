@@ -140,15 +140,14 @@ func TestPEImportsReaderLimit(t *testing.T) {
 	if err != nil || !r.RuleResults["headers"] || !r.RuleResults["unavailable"] || r.RuleResults["imports"] {
 		t.Fatalf("reader: %v %v", r, err)
 	}
-	// A cancellable file scan below the mmap threshold follows the reader
-	// path too. Preserve that I/O contract in this adapter-only change.
+	// Both file scan methods expose the full import table below the mmap threshold.
 	path := filepath.Join(t.TempDir(), "imports.exe")
 	if err := os.WriteFile(path, pefixture.Imports(false, 16384), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
 	r, err = s.ScanFileWithContext(ctx, path)
-	if err != nil || !r.RuleResults["headers"] || !r.RuleResults["unavailable"] {
+	if err != nil || !r.RuleResults["headers"] || !r.RuleResults["imports"] || r.RuleResults["unavailable"] {
 		t.Fatalf("cancellable file: %v %v", r, err)
 	}
 	r, err = s.ScanFile(path)

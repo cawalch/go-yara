@@ -129,21 +129,21 @@ func TestShouldUseFixedRegexDispatch(t *testing.T) {
 	}
 }
 
-func sharedAutomatonProgram() *CompiledProgram {
-	program := &CompiledProgram{
-		sharedLookup:    []sharedAutomatonEntry{{Kind: StringKindRegex}},
-		sharedAutomaton: &acAutomaton{states: []acState{{}}},
-	}
-	program.sharedAutomaton.rootBytes = []byte{'a'}
-	program.sharedAutomaton.states[0].transitions['a'] = 1
-	return program
-}
-
 func TestShouldUseSharedPatternAutomaton(t *testing.T) {
 	if shouldUseSharedPatternAutomaton(nil, nil) {
 		t.Fatal("nil inputs reported shared automaton")
 	}
-	program := sharedAutomatonProgram()
+	ac := newacAutomaton()
+	if err := ac.AddString("$a", []byte("a"), false, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := ac.Compile(); err != nil {
+		t.Fatal(err)
+	}
+	program := &CompiledProgram{
+		sharedLookup:    []sharedAutomatonEntry{{Kind: StringKindRegex}},
+		sharedAutomaton: ac,
+	}
 	dense := append([]byte("aa"), bytes.Repeat([]byte("z"), 62)...)
 	if shouldUseSharedPatternAutomaton(dense, program) {
 		t.Fatal("dense roots selected the shared automaton")
@@ -159,7 +159,7 @@ func TestShouldUseSharedPatternAutomaton(t *testing.T) {
 func TestShouldUseSharedPatternAutomatonNoRootBytes(t *testing.T) {
 	program := &CompiledProgram{
 		sharedLookup:    []sharedAutomatonEntry{{Kind: StringKindRegex}},
-		sharedAutomaton: &acAutomaton{states: []acState{{}}},
+		sharedAutomaton: &acAutomaton{},
 	}
 	if shouldUseSharedPatternAutomaton([]byte("abc"), program) {
 		t.Fatal("empty root bytes selected the shared automaton")

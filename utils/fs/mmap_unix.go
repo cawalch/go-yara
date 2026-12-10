@@ -4,10 +4,9 @@ package fs
 
 import (
 	"fmt"
-	"math"
 	"os"
-	"sync"
-	"syscall"
+
+	"github.com/cawalch/go-yara/internal/filemap"
 )
 
 func mapFileOS(filename string) ([]byte, func(), error) {
@@ -32,23 +31,5 @@ func mapFileOS(filename string) ([]byte, func(), error) {
 	if size == 0 {
 		return []byte{}, func() {}, nil
 	}
-	if size < 0 || size > int64(math.MaxInt) {
-		return nil, nil, fmt.Errorf("invalid file size %d for mmap: %s", size, filename)
-	}
-
-	data, err := syscall.Mmap(int(file.Fd()), 0, int(size), syscall.PROT_READ, syscall.MAP_SHARED)
-	if err != nil {
-		return nil, nil, fmt.Errorf("mmap %s: %w", filename, err)
-	}
-
-	var once sync.Once
-	cleanup := func() {
-		once.Do(func() {
-			if len(data) > 0 {
-				_ = syscall.Munmap(data)
-			}
-		})
-	}
-
-	return data, cleanup, nil
+	return filemap.Map(file, size)
 }

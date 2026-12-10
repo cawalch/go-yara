@@ -81,15 +81,13 @@ where `FileSize > 0` and `int64(len(data)) == FileSize`):
    checksums or digests.
 3. **Explicitly deferred random access and process memory**: Standalone
    `io.ReaderAt` support (`go-pe#16`) and VA-mapped process-memory PE parsing are
-   out of scope. Existing callers needing complete metadata alongside
-   cancellation acquire bytes explicitly and pass them to `ScanWithContext`.
+   out of scope.
 
 | Entry point | Retained PE bytes (`peScanData`) | Full-file ops (`peFullScanData`) | Domain & limits |
 | --- | --- | --- | --- |
 | `Scan*`, `Matches*`, `MatchingRules*` | Complete buffer | Available (`len == FileSize`) | File offsets |
-| `ScanFile`, `ScanFileWithContext` (`ctx.Done() == nil`) | Full file (`MapFile` `>= 128 KiB`, else `os.ReadFile`) | Available (`len == FileSize`) | File offsets |
-| `ScanFileWithContext` (cancellable, regular `>= 128 KiB`) | Complete file via `fs.MapFile` | Available (`len == FileSize`) | File offsets |
-| `ScanFileWithContext` (cancellable, `< 128 KiB` or non-regular / mmap fallback) | Streamed via `ScanReaderWithContext` (`<= 64 KiB` prefix) | Available only when `FileSize <= 64 KiB`; otherwise `undefined` | File offsets |
+| `ScanFile`, `ScanFileWithContext` (regular files) | Complete file, mapped or read into memory | Available (`len == FileSize`) | File offsets |
+| `ScanFile`, `ScanFileWithContext` (non-regular files) | Streamed via `ScanReaderWithContext` (`<= 64 KiB` prefix) | Available only when `FileSize <= 64 KiB`; otherwise `undefined` | File offsets |
 | `ScanReader*`, `MatchesReader*` | First `64 KiB` (`streamingHeaderSize`) + full `FileSize` | Available only when `FileSize <= 64 KiB`; otherwise `undefined` | File offsets; `MatchesReader*` may early-exit once a rule matches |
 | `MatchingRulesInBlock*` (`base == 0`) | Single block `Data` + `FileSize` (`filesize >= 0` else `len(Data)`) | Available only when `int64(len(Data)) == FileSize` | File offsets; **not** process VAs |
 | `BlockScanner` (`Base == 0` present) | First `Base == 0` block verbatim + aggregate/configured `FileSize` | Available only when that `Base == 0` block covers full `FileSize` | File offsets; multi-block ranges are not concatenated |
@@ -103,7 +101,7 @@ where `FileSize > 0` and `int64(len(data)) == FileSize`):
 scans at zero overhead (`executeMainLoop` does not poll `cancelDone`). On
 cancellable scans (`cancelDone != nil`):
 
-- Reader scans poll `ctx.Err()` on every `Read()` via `contextReader`.
+- Reader scans and buffered file reads poll `ctx.Err()` before each `Read()`.
 - Rule loops poll `ctx.Err()` between rules, and `executeMainLoopWithCancel`
   polls `scanCanceled(done)` every `scanCancellationInterval` (4096) VM steps
   (covering condition loops such as `for any e in pe.export_details`) and at

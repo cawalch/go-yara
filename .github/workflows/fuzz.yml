@@ -19,10 +19,14 @@ env:
 
 jobs:
   fuzz:
-    name: Quick Fuzz
+    name: Quick Fuzz (${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
 
     steps:
       - name: Checkout code
@@ -48,23 +52,36 @@ jobs:
       - name: Install dependencies
         run: go mod download
 
+      - name: Set up libyara oracle
+        uses: ./.github/actions/setup-libyara
+
       - name: Run fuzz tests
-        run: make fuzz FUZZTIME=${{ env.FUZZTIME }}
+        env:
+          FUZZ_LOG_DIR: ${{ runner.temp }}/fuzz-logs
+          DIFF_OUT: ${{ runner.temp }}/fuzz-logs/differential.jsonl
+        run: ./scripts/fuzz_all.sh --time "$FUZZTIME" --shard-index "${{ matrix.shard }}" --shard-count "${{ strategy.job-total }}" --require-oracle
 
       - name: Upload fuzz artifacts
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-crash-logs
+          name: fuzz-crash-logs-${{ matrix.shard }}
           path: |
             **/testdata/fuzz/
+            ${{ runner.temp }}/fuzz-logs/
           if-no-files-found: ignore
           retention-days: 30
 
   fuzz-extended:
+    name: Extended Fuzz (${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    # 60 targets at 120s take about 40 minutes per shard before setup and retries.
+    timeout-minutes: 100
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
 
     steps:
       - name: Checkout code
@@ -90,15 +107,22 @@ jobs:
       - name: Install dependencies
         run: go mod download
 
+      - name: Set up libyara oracle
+        uses: ./.github/actions/setup-libyara
+
       - name: Run extended fuzz tests
-        run: make fuzz FUZZTIME=${{ env.EXTENDED_FUZZTIME }}
+        env:
+          FUZZ_LOG_DIR: ${{ runner.temp }}/fuzz-logs
+          DIFF_OUT: ${{ runner.temp }}/fuzz-logs/differential.jsonl
+        run: ./scripts/fuzz_all.sh --time "$EXTENDED_FUZZTIME" --shard-index "${{ matrix.shard }}" --shard-count "${{ strategy.job-total }}" --require-oracle
 
       - name: Upload fuzz artifacts
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: extended-fuzz-crash-logs
+          name: extended-fuzz-crash-logs-${{ matrix.shard }}
           path: |
             **/testdata/fuzz/
+            ${{ runner.temp }}/fuzz-logs/
           if-no-files-found: ignore
           retention-days: 30

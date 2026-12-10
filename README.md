@@ -40,18 +40,21 @@ Install the compiler package:
 go get github.com/cawalch/go-yara/compiler
 ```
 
-Install the command-line tool:
+Download the CLI from the [latest release](https://github.com/cawalch/go-yara/releases/latest), or build it from a source checkout:
 
 ```bash
-go install github.com/cawalch/go-yara/cmd/...@latest
+go build -o go-yara ./cmd
+./go-yara --version
 ```
+
+On the development branch, `go install ./cmd/go-yara` installs the command into your Go binary directory.
 
 ### Hardware Acceleration (Optional)
 
 When compiled with Go 1.27 or later using `GOEXPERIMENT=simd`, `go-yara` uses hardware vector instructions (ARM NEON, x86 AVX2, and AVX-512) for multi-literal prefiltering and case-folding:
 
 ```bash
-GOEXPERIMENT=simd go build ./cmd
+GOEXPERIMENT=simd go build -o go-yara ./cmd
 ```
 
 Scalar fallback routines are automatically used on unsupported platforms or when SIMD is disabled at runtime (`GODEBUG=simd=0`).
@@ -591,8 +594,8 @@ go-yara rules.yar --mode=execute --data sample.bin
 go-yara rules.yar --mode=lex
 go-yara rules.yar --mode=parse
 
-# Report literal text-pattern matches using chunked I/O (no rule conditions):
-go-yara rules.yar --mode=execute --data large_sample.bin --streaming --chunk-size 1048576
+# Report literal text occurrences on the development branch:
+go-yara rules.yar --mode=execute --data large_sample.bin --literal-occurrences --chunk-size 1048576
 ```
 
 ## Compatibility and Limitations
@@ -606,7 +609,7 @@ go-yara rules.yar --mode=execute --data large_sample.bin --streaming --chunk-siz
 ### Limitations
 
 - **Other module features**: Delayed PE imports, flagged import queries, single-argument/mixed regex `pe.imports`, `signatures[i].valid_on(timestamp)`, and `signatures[i].file_digest` fail compilation. The `elf`, `cuckoo`, and `dotnet` modules are not bundled. Applications can supply structured schemas and host data or Go callback functions with `compiler.WithModule`.
-- **Streaming**: `ScanReader` and `MatchesReader` evaluate full rule conditions, including regex and hex patterns, with a bounded input window. Retained occurrence spans, reported match data, and evidence can grow with the number and size of matches (#352). The legacy `StreamingProcessor` and CLI `--streaming` utility remain available for literal text-pattern occurrences.
+- **Streaming**: `ScanReader` and `MatchesReader` evaluate full rule conditions, including regex and hex patterns, with a bounded input window. Retained occurrence spans, reported match data, and evidence can grow with the number and size of matches (#352). On the development branch, use `NewLiteralOccurrenceScanner` or the CLI’s `--literal-occurrences` for a raw occurrence list. The `--streaming` spelling used by v0.11.1 remains an alias.
 - **Block Boundary Spanning**: In `BlockScanner`, patterns crossing segmented block boundaries require overlapping bytes in the caller-provided buffers.
 
 ## Repository Layout
