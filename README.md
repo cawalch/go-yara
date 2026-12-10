@@ -15,10 +15,11 @@ The engine is designed for high-throughput scanning pipelines. It uses literal p
 - **Thread Safety**: Immutable compiled programs support safe, concurrent scanning across multiple goroutines.
 - **Extensibility**: Support for structured host modules, custom Go module functions, runtime external variables, binary rule serialization, structured evidence extraction, and a standalone CLI.
 
-## Latest Release (v0.11.1)
+## Release v0.12.0
 
-- **Dense-root & heavy-regex prefilter speedups (`v0.11.1`):** Streaming sorted candidate ranges ([#618](https://github.com/cawalch/go-yara/pull/618)), pre-VM `fullword` regex rejection ([#619](https://github.com/cawalch/go-yara/pull/619)), shared hex-atom deduplication ([#620](https://github.com/cawalch/go-yara/pull/620)), and atom-adjacent / 1-byte fanout discrimination ([#622](https://github.com/cawalch/go-yara/pull/622)) improve 256 MB dense-root scanning from `28 → 144–145 MB/s` (`-83%` RSS) and 100 MB Bitcoin/JWT regex scanning from `41–42 → 107–113 MB/s` on Apple M3 Max (`-p 4`). See [CHANGELOG.md](CHANGELOG.md#v0111---2026-11-19).
-- **Pure-Go `pe` & `v0.11.0` highlights:** `pe.overlay.data_offset`, `pe.overlay.data_size`, and `pe.overlay.certificate_size` ([#595](https://github.com/cawalch/go-yara/pull/595)), `go-pe` `v0.1.0` ([#574](https://github.com/cawalch/go-yara/pull/574)), `WithBorrowedEvidence(true)` + zero-reflection JSON streaming, `WithStrictLibyaraCompatibility(true)`, and byte-deterministic **format 20** serialization (readers accept formats 4–20; minimum toolchain **Go 1.27.0**). See [CHANGELOG.md](CHANGELOG.md#v0110---2026-11-19).
+- Rules can use the built-in `pcap` module to inspect HTTP/1 transactions, DNS exchanges, and TLS certificate names. [Capture walkthrough](docs/pcap-module.md)
+- Regular-file scans preserve rule verdicts and evidence when a caller adds a deadline. The CLI now installs as `go-yara` and offers `--literal-occurrences` for raw text matches.
+- New compiled rules use format 22, which supports 32-bit rule references. Recompile source rules to get integer occurrence counts for `#a in (min..max)`. Keep your format-20 cache if you may roll back to v0.11.1. [Release notes](CHANGELOG.md#v0120---2026-12-10)
 
 ## Comparing go-yara, libyara, and YARA-X
 
@@ -40,14 +41,14 @@ Install the compiler package:
 go get github.com/cawalch/go-yara/compiler
 ```
 
-Download the CLI from the [latest release](https://github.com/cawalch/go-yara/releases/latest), or build it from a source checkout:
+Install the CLI into your Go binary directory:
 
 ```bash
-go build -o go-yara ./cmd
-./go-yara --version
+go install github.com/cawalch/go-yara/cmd/go-yara@v0.12.0
+go-yara --version
 ```
 
-On the development branch, `go install ./cmd/go-yara` installs the command into your Go binary directory.
+Prebuilt CLI binaries and signed checksums are available from the [release page](https://github.com/cawalch/go-yara/releases/latest).
 
 ### Hardware Acceleration (Optional)
 
@@ -267,7 +268,7 @@ The compiler includes [go-pe](https://github.com/cawalch/go-pe) as a pure-Go
 build dependency. Go fetches it automatically; no separate checkout or CGO is
 required. Rules that do not use PE metadata do not invoke the PE parser.
 
-On `main`, use the [capture detection walkthrough](docs/pcap-module.md) to flag
+Use the [capture detection walkthrough](docs/pcap-module.md) to flag
 a TLS certificate-name mismatch, recognize missing certificate evidence on a
 proxy capture, or match a DNS watchlist entry and report its packet and flow.
 
@@ -416,7 +417,7 @@ Compiled programs contain executable bytecode. Before loading an artifact receiv
 
 Use `program.WriteTo(w)` and `compiler.ReadCompiledProgram(r)` for streams. Equal compilation inputs produce byte-identical artifacts. Rebind external variables, custom module handlers, and scanner host data after loading.
 
-On `main`, format 21 adds integer occurrence counts for `#a in (min..max)`. The loader reads formats 4–21. Recompile older source caches to adopt the corrected condition semantics. Existing artifacts keep their compiled behavior. Rebuild pre-v0.7.0 format-4 artifacts that use the older regex branch encoding. Each regex bytecode stream must fit the compiler’s 2 MiB limit.
+Format 21 adds integer occurrence counts for `#a in (min..max)`. Format 22 adds 32-bit rule references. The loader reads formats 4–22. Recompile older source caches to adopt the corrected condition semantics. Existing artifacts keep their compiled behavior. Rebuild pre-v0.7.0 format-4 artifacts that use the older regex branch encoding. Each regex bytecode stream must fit the compiler’s 2 MiB limit.
 
 Format 18 independently verifies affected alternative atoms at the match start, preserving atom order as well as forward repeat entries. Anchored programs retain their assertions. Recompile existing programs to apply them; loading or reserializing an older artifact preserves its original occurrence behavior.
 
@@ -594,7 +595,7 @@ go-yara rules.yar --mode=execute --data sample.bin
 go-yara rules.yar --mode=lex
 go-yara rules.yar --mode=parse
 
-# Report literal text occurrences on the development branch:
+# Report literal text occurrences:
 go-yara rules.yar --mode=execute --data large_sample.bin --literal-occurrences --chunk-size 1048576
 ```
 
@@ -604,12 +605,12 @@ go-yara rules.yar --mode=execute --data large_sample.bin --literal-occurrences -
 - **Strings**: Text, hex byte sequences (with wildcards `??`, `?F`, and jumps `[1-4]`), and regular expressions.
 - **Modifiers**: `nocase`, `wide`, `ascii`, `fullword`, `xor`, `base64`, `base64wide`, and `private`.
 - **Expressions**: Arithmetic, bitwise, comparison, logical, range, string count (`#`), length (`!`), offset (`@`), occurrence (`at`, `in`), and quantifiers (`for ... of them`).
-- **Modules**: Built-in `hash`, `math`, `string`, `time`, and pure-Go `pe` (headers, sections, RVA/overlay helpers, standard imports/exports with regex queries, `imphash`, resources, `version_info`, Rich header, `pdb_path`, Authenticode metadata/offline verification, `declared_extent`/`input_truncated`, and `is_dotnet`).
+- **Modules**: Built-in `hash`, `math`, `string`, `time`, and pure-Go `pe` (headers, sections, RVA/overlay helpers, standard imports/exports with regex queries, `imphash`, resources, `version_info`, Rich header, `pdb_path`, Authenticode metadata/offline verification, `declared_extent`/`input_truncated`, and `is_dotnet`), plus `pcap` for capture metadata.
 
 ### Limitations
 
 - **Other module features**: Delayed PE imports, flagged import queries, single-argument/mixed regex `pe.imports`, `signatures[i].valid_on(timestamp)`, and `signatures[i].file_digest` fail compilation. The `elf`, `cuckoo`, and `dotnet` modules are not bundled. Applications can supply structured schemas and host data or Go callback functions with `compiler.WithModule`.
-- **Streaming**: `ScanReader` and `MatchesReader` evaluate full rule conditions, including regex and hex patterns, with a bounded input window. Retained occurrence spans, reported match data, and evidence can grow with the number and size of matches (#352). On the development branch, use `NewLiteralOccurrenceScanner` or the CLI’s `--literal-occurrences` for a raw occurrence list. The `--streaming` spelling used by v0.11.1 remains an alias.
+- **Streaming**: `ScanReader` and `MatchesReader` evaluate full rule conditions, including regex and hex patterns, with a bounded input window. Retained occurrence spans, reported match data, and evidence can grow with the number and size of matches (#352). Use `NewLiteralOccurrenceScanner` or the CLI’s `--literal-occurrences` for a raw occurrence list. The `--streaming` spelling used by v0.11.1 remains an alias.
 - **Block Boundary Spanning**: In `BlockScanner`, patterns crossing segmented block boundaries require overlapping bytes in the caller-provided buffers.
 
 ## Repository Layout

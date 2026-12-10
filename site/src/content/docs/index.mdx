@@ -17,6 +17,8 @@ Compile a rule set once and reuse the program across scans. Host modules expose 
 
 The engine supports text strings, hex patterns, regular expressions, and the built-in `hash`, `math`, `string`, `time`, and pure-Go `pe` modules (`pe` added in v0.10.0; see [PE module coverage](https://github.com/cawalch/go-yara/blob/main/docs/pe-module.md)). It also provides structured host modules and [optional evidence extraction](/go-yara/scanning/#credential-evidence-and-validation) for credential-scanning workflows.
 
+{release.format >= 22 && <p>Use the built-in <code>pcap</code> module to inspect HTTP/1 transactions, DNS exchanges, and TLS certificate names. The <a href="/go-yara/modules/">modules guide</a> includes rules and captures you can run locally.</p>}
+
 <span id="check-your-rules-before-migrating"></span>
 
 ## Compatibility

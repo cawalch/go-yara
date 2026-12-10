@@ -7,6 +7,7 @@ import { Code } from '@astrojs/starlight/components';
 import example from '../../../examples/cli.sh?raw';
 import directoryExample from '../../../examples/cli-directory.sh?raw';
 import help from '../../generated/cli.txt?raw';
+import release from '../../generated/release.json';
 
 The `go-yara` command compiles rules and scans files. Put the rules file first, followed by options and the target path. Binaries and build instructions are on the [installation page](/go-yara/installation/).
 
@@ -28,6 +29,8 @@ go-yara greeting.yar --mode=compile
 
 Use `--mode=lex` to inspect tokens or `--mode=parse` to inspect the parsed rule structure. For scan output, `-s` includes matching strings, `-g` includes tags, and `-m` includes metadata. `--json` produces structured records suitable for downstream tools. Place options before a positional target.
 
+{release.format >= 22 && <p>Compilation warnings go to stderr during compilation and scanning. Use <code>-w</code> or <code>--no-warnings</code> to suppress them. Add <code>--strict-libyara</code> to apply the compiler’s libyara compatibility checks.</p>}
+
 For a directory, use `-r` to recurse and `-p` to choose the worker count. Use `-i` to filter by rule name or `-t` to filter by tag.
 
 ## Scan a directory and consume JSON
@@ -42,16 +45,24 @@ In this normal scan mode, `--json` writes one JSON object per matching rule and 
 
 A successful normal scan returns status `0` whether or not a rule matches. With `--json`, a file with no matching rules produces no records. Operational errors return status `1` and a diagnostic on stderr. Check the exit status before interpreting empty output as no matches; this CLI does not use grep-style exit status to distinguish matches from non-matches.
 
-The directory scanner gathers results before printing them. If a target fails to read or scan, the command returns an error; do not treat the output as a complete inventory of the directory. Use `--json -c` when you need a count record for each successfully scanned target, including zero.
+{release.format >= 22
+  ? <p>The directory scanner prints results in path order as workers finish scanning. If reading or scanning a target fails, the command exits with status <code>1</code>. Output for earlier targets can already be on stdout.</p>
+  : <p>The directory scanner gathers results before printing them. If a target fails to read or scan, the command returns an error. Output can be incomplete.</p>}
+
+Use `--json -c` when you need a count record for each successfully scanned target, including zero.
 
 ## Large files and streaming
 
-`--streaming` is a literal text-pattern reporting mode. It does not evaluate complete rule conditions. It is not equivalent to a normal scan with lower memory use, and it does not provide regex or hex-pattern rule evaluation.
+{release.format >= 22
+  ? <p>Use <code>--literal-occurrences</code> to report literal text matches and their offsets. It skips rule conditions, regex patterns and hex patterns. The CLI still accepts <code>--streaming</code> as a deprecated alias.</p>
+  : <p><code>--streaming</code> reports literal text matches and their offsets. It skips rule conditions, regex patterns and hex patterns.</p>}
 
-Use it only when literal occurrences are sufficient. `--chunk-size` controls chunked I/O; it does not add full-condition semantics. For normal rule evaluation, plan for the input memory required by the scan API.
+<Code code={`go-yara greeting.yar ${release.format >= 22 ? '--literal-occurrences' : '--streaming'} --chunk-size 1024 sample.txt`} lang="sh" />
+
+The report includes the literal occurrence at offset `0`. `--chunk-size` controls how many bytes the scanner reads at a time. To evaluate complete rules on the file, use the normal scan command at the top of this page.
 
 ## Command help
 
-This output comes from the CLI built at the release shown at the top of the page. The `--streaming` description in the help is brief; the limitation above applies whenever that flag is used.
+This output comes from the CLI built at the release shown at the top of the page.
 
 <Code code={help} lang="text" title="go-yara --help" />

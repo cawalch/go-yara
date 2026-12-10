@@ -192,11 +192,11 @@ The input contains two occurrences of `marker`, but `TotalMatches` increases by 
 
 | Measurement | Interpretation and limits |
 | --- | --- |
-| `TotalScans`, `BytesScanned` | Calls and supplied bytes recorded after preflight. Rejected bindings and already-cancelled contexts do not advance these counters. |
+| `TotalScans`, `BytesScanned` | Calls and supplied bytes recorded after preflight. Rejected bindings and already-cancelled contexts do not advance these counters. {release.format >= 22 && 'Reader scans count primary chunk bytes and exclude overlap and lookahead.'} |
 | `TotalMatches` | Returned public rules accumulated across scans. Boolean `Matches` contributes one for true and zero for false. String occurrences are counted separately. |
 | `PrefilterRejects`, `RulesPruned`, `RulesEvaluated` | Work recorded by the prefilter and evaluation paths. Required-string rejection can count as an evaluated rule. |
 | `CandidateHits`, `VerifiedMatches`, `FalseCandidateHits` | Logical candidate hits and retained occurrences in evaluated rule contexts. False candidates sum `max(candidates - occurrences, 0)` where candidate counts are available; this is not a verifier failure rate. |
-| `TotalScanDurationNs` | Active scan time, including started attempts that fail. Excludes reader/file I/O and caller idle time between block operations. Failed attempts add no successful matches. |
+| `TotalScanDurationNs` | Active scan time, including started attempts that fail. {release.format >= 22 ? 'Includes reader I/O. Excludes regular-file setup and caller idle time between block operations.' : 'Excludes reader/file I/O and caller idle time between block operations.'} Failed attempts add no successful matches. |
 | `PrefilterDurationNs` | Compact/word routing and mandatory header/assertion checks. |
 | `PatternSearchNs` | Shared candidate generation, verification, and match-context reconstruction. |
 | `ConditionEvalNs` | Interpreter setup, module calls, and normal or speculative condition evaluation. |
@@ -205,6 +205,8 @@ The input contains two occurrences of `marker`, but `TotalMatches` increases by 
 Phase durations are exclusive: speculative condition evaluation pauses the pattern-search timer. They need not sum to total scan time because result materialization and other work also take time. Enable latency tracking to populate duration fields; clocks and callbacks add work.
 
 `OnPrefilter` reports decisions and their durations for the stages that execute. `OnPatternProfile` runs once for each live pattern in a completed rule match context, before the rule condition. It does not expose captured input bytes. Skipped rules, optimized-away patterns, and failed contexts have no pattern event; result materialization does not emit it again.
+
+{release.format >= 22 && <p>Reader timing starts before input is read. Reads contribute to total time, while phase timers cover the work of each phase. Reader pattern profiles are emitted per window. During final condition evaluation, <code>OnPrefilter</code> can report header checks and <code>OnRuleEvaluated</code> reports the rule profiles. <code>MatchesReader</code> passes a nil result to the completion hook and contributes one match on a true return.</p>}
 
 A pattern's `CandidateHitsKnown` flag distinguishes an available candidate stream from a fallback regex/hex search that exposes no comparable count. `VerifiedMatches` is the retained occurrence count; boolean and fast scans can stop collecting early. `Selectivity` is the occurrence-to-candidate ratio when the count is known and nonzero, and zero otherwise. It is not a bounded probability. Shared cached searches contribute to each consuming rule's profile, so their candidate counts do not measure physical verifier invocations.
 
@@ -218,7 +220,9 @@ Use profiling to locate expensive rules, then measure throughput with the intend
 
 ## Input memory use
 
-On Unix platforms, `ScanFile` attempts a read-only memory mapping for regular files of at least 128 KiB. Smaller files, mapping failures, and non-Unix platforms use file reads. Mapping avoids an explicit whole-file heap copy on the supported path, but still incurs page faults, page-cache residency, and I/O. Go heap allocation statistics do not account for all of those costs. See <a href={source('compiler/scanner_exec.go')}>file scanning</a> and the <a href={source('utils/fs/mmap.go')}>mapping wrapper</a>.
+{release.format >= 22 ? <p>On Unix, <code>ScanFile</code> and <code>ScanFileWithContext</code> try a read-only mapping for regular files of at least 128 KiB when evidence is owned. Smaller regular files, mapping failures, borrowed evidence, and non-Unix platforms use a whole-file buffer. Both methods stream non-regular files. See <a href={source('compiler/scanner_api.go')}>file scanning</a> and the <a href={source('internal/filemap/map_unix.go')}>Unix mapping implementation</a>.</p> : <p>On Unix platforms, <code>ScanFile</code> attempts a read-only memory mapping for regular files of at least 128 KiB. Smaller files, mapping failures, and non-Unix platforms use file reads. See <a href={source('compiler/scanner_api.go')}>file scanning</a> and the <a href={source('utils/fs/mmap.go')}>mapping wrapper</a>.</p>}
+
+Mapping avoids an explicit whole-file heap copy on the supported path, but still incurs page faults, page-cache residency, and I/O. Go heap allocation statistics do not account for all of those costs.
 
 `ScanReader` uses a bounded sliding input window ($C+W$), while block scanning retains blocks for later condition evaluation. Accumulated occurrences, returned bytes, and evidence have separate memory costs that can grow with matches. Account for input storage as well as scanner allocations. The CLI's literal streaming mode changes semantics; use it only when text-pattern occurrences are the output you need.
 

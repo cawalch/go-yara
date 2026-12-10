@@ -7,11 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.12.0] - 2026-12-10
+
+### Upgrade notes
+
+* New compiled programs use format 22, which adds 32-bit rule references. The reader accepts formats 4–22. Recompile rules that use `#a in (min..max)` to pick up integer occurrence counts, and retain format-20 artifacts for v0.11.1 rollbacks.
+* The minimum Go version remains 1.27.0. Install the CLI with `go install github.com/cawalch/go-yara/cmd/go-yara@v0.12.0`.
+
 ### Added
 
-* Install the scanner CLI from a source checkout with `go install ./cmd/go-yara`. The original `go run ./cmd` entry point remains available.
+* The built-in `pcap` module exposes HTTP/1 transactions, DNS exchanges, and TLS certificate-name evidence. [Capture walkthrough](docs/pcap-module.md)
+* `BlockScanner.ScanBorrowed` lets callers retain ownership of input blocks until reset or close.
 * Use `--literal-occurrences` or `compiler.NewLiteralOccurrenceScanner` to report raw text matches independently of rule verdicts. The CLI accepts `--streaming` as a deprecated alias.
-<!-- On release, update CLI and installation guides with the tagged install path and literal-occurrence flag. -->
 
 * The capture comparison preview shows when the same rule matches a different HTTP response. The native and WASI corpus harness checks those results against the browser reference fixtures.
 * `compare -expect` checks HTTP transaction and decoded artifact evidence against a versioned capture corpus. The report distinguishes rule, packet evidence, and observability changes.
@@ -33,14 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 * `ScanFileWithContext` evaluates the entire regular file even when the caller supplies a deadline. PE fields, integer reads, and match evidence have the same availability as in a byte-slice scan. Non-regular files use reader semantics.
-<!-- Before release, update the scanning, performance, and compatibility guides for regular-file scan parity and non-regular reader limits. -->
 
 * Bound binary expression chains before recursive compiler passes. Reuse diagnostic storage and limit the number of errors reported for a single condition.
 * Check cancellation during regex literal and byte-set searches and cap the literal bytes retained while analyzing concatenated regex atoms.
 * Include unreferenced strings in reported matches consistently across byte, reader, and block scans. The text-only streaming API also reports unreferenced text strings.
 * Preserve regex alternation priority with a match-span cap and check fullword boundaries against the original input.
 * Reader scans report lifecycle events from before the first read, dispatch chunk and pattern hooks, and record rule and header-prefilter telemetry. The start callback receives an unknown input size. Reader latency includes I/O.
-<!-- Before release, update reader hook ordering and latency in the scanning and performance guides. -->
 * Reader scans honor `WithMatchData`’s non-positive-disables contract instead of copying matched bytes for every occurrence, and `ScanFile` streams devices, FIFOs, and other non-regular files rather than reading them unbounded into memory.
 * `BlockScanner.ScanWithContext` and `FinishWithContext` normalize nil contexts, matching the other `*WithContext` entry points.
 * Nested quantifiers participate in parser recursion limits, quantifier target lists are capped at 1,024 elements, oversized global integer declarations fail instead of silently becoming zero, and `Parser.Errors` returns an owned slice.

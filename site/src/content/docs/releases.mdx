@@ -10,6 +10,14 @@ import ArchitectureDiagram from '../../components/ArchitectureDiagram.astro';
 
 <p>These docs describe <a href={`https://github.com/cawalch/go-yara/releases/tag/${release.version}`}>{release.version}</a>, released on {release.date}. It requires Go {release.goVersion} or later.</p>
 
+## Upgrade to v0.12.0
+
+{release.format < 22 && <p><strong>Planned for v0.12.0.</strong> The installation commands and playground use the published {release.version} release.</p>}
+
+v0.12.0 writes compiled artifacts in **format 22** and reads formats **4–22**. A v0.11.1 reader rejects format 22. Keep your format-20 artifacts in a separate cache so v0.11.1 instances can still load them during a rolling upgrade or rollback.
+
+`#a in (min..max)` now returns the number of `$a` occurrences whose start offsets fall within the inclusive range. A loaded v0.11.1 artifact still checks whether the total occurrence count falls within those bounds. Recompile cached rules from source with v0.12.0 to use the corrected behavior. Verify the results with samples that have occurrences inside and outside the range.
+
 ## Changes in v0.11.1
 
 v0.11.1 eliminates candidate-slice growth (`#618`), rejects non-empty `fullword` regex candidates before VM execution (`#619`), deduplicates shared hex atoms (`#620`), and adds atom-adjacent / 1-byte fanout discrimination (`#622`), raising 256 MB dense-root throughput from `28 → 144–145 MB/s` (`-83%` peak RSS) and 100 MB Bitcoin/JWT regex throughput from `41–42 → 107–113 MB/s` (see [v0.11.1 performance changes](/go-yara/performance/#v0111-performance-changes)). Compiled artifact **format 20** and the **Go 1.27.0** minimum toolchain requirement are unchanged.
