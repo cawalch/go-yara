@@ -47,9 +47,6 @@ func (ac *acAutomaton) rootHasEdge(b byte) bool {
 	if ac.trieRoot != nil {
 		return ac.trieRoot[b] != -1
 	}
-	if len(ac.states) > 0 {
-		return ac.states[0].transitions[b] != 0
-	}
 	return false
 }
 
@@ -236,37 +233,6 @@ func singlePatternIsDense(data []byte, pattern []byte, noCase bool) bool {
 			return true
 		}
 		pos += rel + 1
-	}
-	return false
-}
-
-// rootIsDense and rootIsDense16 sample the root goto row through whichever
-// table is populated: the 32-bit kernel calls rootIsDense, the 16-bit kernel
-// rootIsDense16, and tests may probe either on any width.
-func (ac *acAutomaton) rootIsDense16(data []byte) bool {
-	if len(ac.transitions16) > 0 {
-		return rootRowIsDense(&ac.transitions16[0], data)
-	}
-	if ac.classRoot16 != nil {
-		return rootRowIsDense(ac.classRoot16, data)
-	}
-	return false
-}
-
-func (ac *acAutomaton) rootIsDense(data []byte) bool {
-	switch {
-	case len(ac.transitions32) > 0:
-		return rootRowIsDense(&ac.transitions32[0], data)
-	case len(ac.transitions16) > 0:
-		return rootRowIsDense(&ac.transitions16[0], data)
-	case ac.classRoot32 != nil:
-		return rootRowIsDense(ac.classRoot32, data)
-	case ac.classRoot16 != nil:
-		return rootRowIsDense(ac.classRoot16, data)
-	case ac.trieRoot != nil:
-		return rootRowIsDense(ac.trieRoot, data)
-	case len(ac.states) > 0:
-		return rootRowIsDense(&ac.states[0].transitions, data)
 	}
 	return false
 }

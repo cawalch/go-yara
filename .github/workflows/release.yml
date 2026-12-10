@@ -59,7 +59,7 @@ jobs:
               -trimpath \
               -ldflags="-s -w -X main.version=${TAG}" \
               -o "${OUTPUT_DIR}/${BIN_NAME}" \
-              ./cmd
+              ./cmd/go-yara
 
             ARCHIVE_NAME="go-yara_${TAG}_${OS}_${ARCH}"
             if [ "$OS" = "windows" ]; then

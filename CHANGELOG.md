@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* Install the scanner CLI from a source checkout with `go install ./cmd/go-yara`. The original `go run ./cmd` entry point remains available.
+* Use `--literal-occurrences` or `compiler.NewLiteralOccurrenceScanner` to report raw text matches independently of rule verdicts. The CLI accepts `--streaming` as a deprecated alias.
+<!-- On release, update CLI and installation guides with the tagged install path and literal-occurrence flag. -->
+
 * The capture comparison preview shows when the same rule matches a different HTTP response. The native and WASI corpus harness checks those results against the browser reference fixtures.
 * `compare -expect` checks HTTP transaction and decoded artifact evidence against a versioned capture corpus. The report distinguishes rule, packet evidence, and observability changes.
 * `Scanner.ScanHTTP1Response` runs compiled file rules on complete go-pcap HTTP/1 response artifacts and returns scan results with original capture references. Partial and unavailable artifacts retain their coverage without a scan result.
@@ -27,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Removed test-only helpers from production files, deduplicated shared helpers across `compiler`, `parser`, `semantic`, `regex`, and `internal/pefixture`, and applied Go 1.27 `go fix` modernizations ([#626](https://github.com/cawalch/go-yara/pull/626), [#627](https://github.com/cawalch/go-yara/pull/627), [#628](https://github.com/cawalch/go-yara/pull/628), [#630](https://github.com/cawalch/go-yara/pull/630)).
 
 ### Fixed
+
+* `ScanFileWithContext` evaluates the entire regular file even when the caller supplies a deadline. PE fields, integer reads, and match evidence have the same availability as in a byte-slice scan. Non-regular files use reader semantics.
+<!-- Before release, update the scanning, performance, and compatibility guides for regular-file scan parity and non-regular reader limits. -->
 
 * Bound binary expression chains before recursive compiler passes. Reuse diagnostic storage and limit the number of errors reported for a single condition.
 * Check cancellation during regex literal and byte-set searches and cap the literal bytes retained while analyzing concatenated regex atoms.

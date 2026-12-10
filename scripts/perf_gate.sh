@@ -53,7 +53,9 @@ ensure_benchstat() {
     fi
     echo "Installing benchstat..."
     go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261117185222-4febdb082b2c
-    export PATH="$(go env GOPATH)/bin:$PATH"
+    local go_path
+    go_path=$(go env GOPATH)
+    export PATH="$go_path/bin:$PATH"
 }
 
 run_benches() {
@@ -70,8 +72,13 @@ run_benches() {
         for pat in "${SCALAR_PATTERNS[@]}"; do
             "$bin_scalar" -test.run '^$' -test.bench "$pat" -test.benchmem -test.benchtime="$BENCHTIME" -test.count="$COUNT" >> "$out_scalar"
         done
-        go test -c -o "$bin_cli" ./cmd
-        "$bin_cli" -test.run '^$' -test.bench '^BenchmarkCLIScanUnusedText$' -test.benchmem -test.benchtime="$BENCHTIME" -test.count="$COUNT" >> "$out_scalar"
+        local cli_dir=./internal/cli
+        if [[ ! -d "$cli_dir" ]]; then
+            cli_dir=./cmd
+        fi
+        go test -c -o "$bin_cli" "$cli_dir"
+        "$bin_cli" -test.run '^$' -test.bench '^BenchmarkCLIScanUnusedText$' -test.benchmem -test.benchtime="$BENCHTIME" -test.count="$COUNT" |
+            sed 's|^pkg: github.com/cawalch/go-yara/internal/cli$|pkg: github.com/cawalch/go-yara/cmd|' >> "$out_scalar"
         # A new or renamed benchmark must not silently disappear on either side
         # of the comparison (benchstat otherwise accepts unmatched rows).
         python3 - "$out_scalar" "$COUNT" <<'PY'
@@ -285,7 +292,12 @@ git -C "$REPO_ROOT" archive "$RESOLVED_BASE" | tar -x -C "$BASE_SRC"
 cp "$REPO_ROOT/compiler/hex_jump_bench_test.go" "$BASE_SRC/compiler/hex_jump_bench_test.go"
 cp "$REPO_ROOT/compiler/regex_span_bench_test.go" "$BASE_SRC/compiler/regex_span_bench_test.go"
 cp "$REPO_ROOT/compiler/nontext_cache_bench_test.go" "$BASE_SRC/compiler/nontext_cache_bench_test.go"
-cp "$REPO_ROOT/cmd/scan_bench_test.go" "$BASE_SRC/cmd/scan_bench_test.go"
+if [[ -d "$BASE_SRC/internal/cli" ]]; then
+    cp "$REPO_ROOT/internal/cli/scan_bench_test.go" "$BASE_SRC/internal/cli/"
+else
+    # Older revisions kept the same CLI implementation in package main.
+    sed 's/^package cli$/package main/' "$REPO_ROOT/internal/cli/scan_bench_test.go" > "$BASE_SRC/cmd/scan_bench_test.go"
+fi
 
 run_benches "$BASE_SRC" "$TMP_DIR/base_scalar.txt" "$TMP_DIR/base_simd.txt"
 run_benches "$REPO_ROOT" "$TMP_DIR/head_scalar.txt" "$TMP_DIR/head_simd.txt"

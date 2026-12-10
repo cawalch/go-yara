@@ -127,9 +127,16 @@ if [ "$TOTAL_TARGETS_COUNT" -eq 0 ]; then
     exit 0
 fi
 if [ "$REQUIRE_ORACLE" = true ]; then
-    oracle_version=$(yara --version)
+    expected_version=$(cat tests/integration/oracle-version.txt)
+    if ! oracle_version=$(yara --version); then
+        echo "Required libyara oracle unavailable: need yara $expected_version on PATH" >&2
+        exit 1
+    fi
+    if [ "$oracle_version" != "$expected_version" ]; then
+        echo "Required libyara oracle version mismatch: found $oracle_version, expected $expected_version" >&2
+        exit 1
+    fi
     echo "libyara oracle: $oracle_version"
-    test "$oracle_version" = "$(cat tests/integration/oracle-version.txt)"
 fi
 
 # Use while read to iterate over the lines

@@ -87,7 +87,7 @@ the checksum `undefined` (never a partial-prefix checksum) on:
 
 - Non-PE or rejected headers (`pe.is_pe == 0`)
 - Reader streams (`ScanReader*`, `MatchesReader*`) longer than 64 KiB
-- Non-mmapped `ScanFileWithContext` fallbacks (`< 128 KiB` with cancellable `ctx`) longer than 64 KiB
+- Non-regular files scanned through `ScanFile` or `ScanFileWithContext` longer than 64 KiB
 - Segmented or partial `BlockScanner` / `MatchingRulesInBlock*` scans (`base != 0` or `len(data) != filesize`)
 - Host snapshots (`WithModuleData("pe", ...)`) and deserialized legacy rules without custom callbacks
 
@@ -680,8 +680,9 @@ libyara accepts some of these malformed layouts and can expose partial results.
 This implementation does not claim parity for them. Tests record these
 intentional differences separately from differential parity checks.
 
-`Scan`, `ScanWithContext`, and `ScanFile` make the entire supplied byte buffer
-available. If you intentionally call `Scan(prefix)` with a truncated prefix
+`Scan` and `ScanWithContext` make the entire supplied byte buffer available.
+`ScanFile` and `ScanFileWithContext` expose the entire contents of regular
+files. If you intentionally call `Scan(prefix)` with a truncated prefix
 (such as the first 64 KiB of a larger binary), `filesize` equals `len(prefix)`,
 section headers keep their declared `raw_data_offset` / `raw_data_size`, and
 RVAs targeting bytes past `len(prefix)` map `pe.entry_point` to `-1`. Without a
@@ -703,15 +704,11 @@ on complete streams whose headers fit in 64 KiB. For cross-engine libyara rules
 without `pe.input_truncated`, require
 `for all s in pe.sections : (s.raw_data_offset + s.raw_data_size <= filesize)`.
 
-`ScanFileWithContext` uses the same bounded reader fallback when its context is
-cancellable (`ctx.Done() != nil`) and the file isn't memory-mapped. It attempts
-mapping for regular files of at least 128 KiB (`fs.MinMmapFileSize`). A file
-below that threshold can therefore expose headers while leaving import or
-export fields `undefined` if their metadata extends beyond 64 KiB. Whole-file
-operations require the entire contiguous input (`len(data) == filesize`) and
-return `undefined` rather than partial results on streams or partial blocks over
-64 KiB. For complete metadata alongside cancellation on files below 128 KiB,
-acquire the file bytes in your application and call `ScanWithContext`.
+File scans can map regular files of at least 128 KiB (`fs.MinMmapFileSize`) on
+supported platforms. When the scanner reads a regular file into memory,
+`ScanFileWithContext` checks cancellation between reads. Non-regular files
+follow the same input limits as reader scans. Whole-file operations require
+the entire contiguous input (`len(data) == filesize`).
 
 `BlockScanner` and `MatchingRulesInBlock*` operate strictly on **file offsets**,
 not process virtual addresses. Only a block with `Base == 0` can expose PE

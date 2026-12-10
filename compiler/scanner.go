@@ -722,6 +722,7 @@ func (cp *CompiledProgram) ScanFile(filename string) (*ScanResult, error) {
 }
 
 // ScanFileWithContext reads filename and evaluates all rules in this compiled program.
+// It follows the input and cancellation semantics of [Scanner.ScanFileWithContext].
 //
 // Performance note: ScanFileWithContext borrows and returns a reusable Scanner from an
 // internal sync.Pool on CompiledProgram.

@@ -70,8 +70,17 @@ type streamingProgress struct {
 	matchesFound int
 }
 
-// NewStreamingProcessor creates a new streaming processor.
+// NewStreamingProcessor creates a scanner for literal text occurrences.
+//
+// Deprecated: Use [NewLiteralOccurrenceScanner].
 func NewStreamingProcessor(program *CompiledProgram) *StreamingProcessor {
+	return NewLiteralOccurrenceScanner(program)
+}
+
+// NewLiteralOccurrenceScanner reports literal text-pattern occurrences, including
+// occurrences in rules whose conditions are false. Use one processor per active
+// scan. For rule verdicts on a stream, use [Scanner.ScanReader].
+func NewLiteralOccurrenceScanner(program *CompiledProgram) *StreamingProcessor {
 	maxPatternLen := 1
 	if program != nil {
 		for _, rule := range program.Rules {

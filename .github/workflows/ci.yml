@@ -71,7 +71,7 @@ jobs:
           while IFS= read -r file; do
             [ -z "$file" ] && continue
             case "$file" in
-              *.go|go.mod|go.sum|Makefile|.golangci.yml|.github/workflows/ci.yml|scripts/*)
+              *.go|go.mod|go.sum|Makefile|.golangci.yml|.github/workflows/ci.yml|.github/actions/setup-libyara/*|scripts/*|tests/integration/oracle-version.txt)
                 GO_CHANGED=true
                 ;;
             esac
@@ -81,7 +81,7 @@ jobs:
                 ;;
             esac
             case "$file" in
-              go.mod|go.sum|.github/workflows/ci.yml|scripts/fuzz_all.sh)
+              go.mod|go.sum|.github/workflows/ci.yml|.github/workflows/fuzz.yml|.github/actions/setup-libyara/*|scripts/fuzz_all.sh)
                 FUZZ_CHANGED=true
                 ALL_FUZZ=true
                 ;;
@@ -243,44 +243,8 @@ jobs:
           check-latest: true
           cache: true
 
-      # Ubuntu 24.04 ships 4.5.0, which predates the zero-length regex fixes
-      # required by our 4.5.8 differential oracle contract.
-      - name: Cache libyara 4.5.8 oracle
-        id: yara-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/yara-oracle
-          key: ${{ runner.os }}-${{ runner.arch }}-libyara-4.5.8-84b0e3cc
-
-      - name: Build libyara 4.5.8 oracle
-        if: ${{ steps.yara-cache.outputs.cache-hit != 'true' }}
-        env:
-          YARA_COMMIT: 84b0e3cc0e42f8f8e6b84d19c97ec3ac6ff8aee8 # v4.5.8
-        run: |
-          needs_build_deps=0
-          for build_tool in cc make autoconf automake libtoolize pkg-config flex bison; do
-            command -v "$build_tool" >/dev/null || needs_build_deps=1
-          done
-          if [ "$needs_build_deps" -ne 0 ] || ! pkg-config --exists openssl; then
-            sudo apt-get update
-            sudo apt-get install -y build-essential autoconf automake libtool pkg-config libssl-dev flex bison
-          fi
-          git init "$RUNNER_TEMP/yara-source"
-          git -C "$RUNNER_TEMP/yara-source" remote add origin https://github.com/VirusTotal/yara.git
-          git -C "$RUNNER_TEMP/yara-source" fetch --depth=1 origin "$YARA_COMMIT"
-          git -C "$RUNNER_TEMP/yara-source" checkout --detach FETCH_HEAD
-          cd "$RUNNER_TEMP/yara-source"
-          ./bootstrap.sh
-          ./configure --disable-shared --prefix="$HOME/.cache/yara-oracle"
-          make -j"$(nproc)"
-          make install
-
-      - name: Configure libyara oracle PATH
-        run: |
-          oracle_version=$("$HOME/.cache/yara-oracle/bin/yara" --version)
-          echo "libyara oracle: $oracle_version"
-          test "$oracle_version" = "$(cat tests/integration/oracle-version.txt)"
-          echo "$HOME/.cache/yara-oracle/bin" >> "$GITHUB_PATH"
+      - name: Set up libyara oracle
+        uses: ./.github/actions/setup-libyara
 
       - name: Check pinned Elastic corpus compatibility
         if: ${{ github.event_name == 'pull_request' }}
@@ -513,44 +477,8 @@ jobs:
           check-latest: true
           cache: true
 
-      # Ubuntu 24.04 ships 4.5.0, which predates the zero-length regex fixes
-      # required by our 4.5.8 differential oracle contract.
-      - name: Cache libyara 4.5.8 oracle
-        id: yara-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/yara-oracle
-          key: ${{ runner.os }}-${{ runner.arch }}-libyara-4.5.8-84b0e3cc
-
-      - name: Build libyara 4.5.8 oracle
-        if: ${{ steps.yara-cache.outputs.cache-hit != 'true' }}
-        env:
-          YARA_COMMIT: 84b0e3cc0e42f8f8e6b84d19c97ec3ac6ff8aee8 # v4.5.8
-        run: |
-          needs_build_deps=0
-          for build_tool in cc make autoconf automake libtoolize pkg-config flex bison; do
-            command -v "$build_tool" >/dev/null || needs_build_deps=1
-          done
-          if [ "$needs_build_deps" -ne 0 ] || ! pkg-config --exists openssl; then
-            sudo apt-get update
-            sudo apt-get install -y build-essential autoconf automake libtool pkg-config libssl-dev flex bison
-          fi
-          git init "$RUNNER_TEMP/yara-source"
-          git -C "$RUNNER_TEMP/yara-source" remote add origin https://github.com/VirusTotal/yara.git
-          git -C "$RUNNER_TEMP/yara-source" fetch --depth=1 origin "$YARA_COMMIT"
-          git -C "$RUNNER_TEMP/yara-source" checkout --detach FETCH_HEAD
-          cd "$RUNNER_TEMP/yara-source"
-          ./bootstrap.sh
-          ./configure --disable-shared --prefix="$HOME/.cache/yara-oracle"
-          make -j"$(nproc)"
-          make install
-
-      - name: Configure libyara oracle PATH
-        run: |
-          oracle_version=$("$HOME/.cache/yara-oracle/bin/yara" --version)
-          echo "libyara oracle: $oracle_version"
-          test "$oracle_version" = "$(cat tests/integration/oracle-version.txt)"
-          echo "$HOME/.cache/yara-oracle/bin" >> "$GITHUB_PATH"
+      - name: Set up libyara oracle
+        uses: ./.github/actions/setup-libyara
 
       - name: Run fuzz gate
         env:

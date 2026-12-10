@@ -379,16 +379,20 @@ func (cp *CompiledProgram) totalInstructionCount() int {
 var streamingMu sync.Mutex
 
 // EnableStreaming enables or disables pattern-only streaming for future scans.
+//
+// Deprecated: Configure a [NewLiteralOccurrenceScanner] per active scan.
 func (cp *CompiledProgram) EnableStreaming(enable bool) {
 	streamingMu.Lock()
 	defer streamingMu.Unlock()
 	cp.enableStreaming = enable
 	if enable && cp.streamingProcessor == nil {
-		cp.streamingProcessor = NewStreamingProcessor(cp)
+		cp.streamingProcessor = NewLiteralOccurrenceScanner(cp)
 	}
 }
 
 // IsStreamingEnabled reports whether streaming is enabled for future scans.
+//
+// Deprecated: Configure a [NewLiteralOccurrenceScanner] per active scan.
 func (cp *CompiledProgram) IsStreamingEnabled() bool {
 	streamingMu.Lock()
 	defer streamingMu.Unlock()
@@ -397,6 +401,8 @@ func (cp *CompiledProgram) IsStreamingEnabled() bool {
 
 // SetStreamingChunkSize sets the chunk size for future scans after the first
 // call to EnableStreaming(true).
+//
+// Deprecated: Use [StreamingProcessor.SetChunkSize].
 func (cp *CompiledProgram) SetStreamingChunkSize(chunkSize int) {
 	streamingMu.Lock()
 	defer streamingMu.Unlock()
@@ -407,6 +413,8 @@ func (cp *CompiledProgram) SetStreamingChunkSize(chunkSize int) {
 
 // EnableStreamingEarlyTermination sets whether future scans stop after the
 // first matching chunk, after the first call to EnableStreaming(true).
+//
+// Deprecated: Use [StreamingProcessor.EnableEarlyTermination].
 func (cp *CompiledProgram) EnableStreamingEarlyTermination(enable bool) {
 	streamingMu.Lock()
 	defer streamingMu.Unlock()
@@ -418,6 +426,8 @@ func (cp *CompiledProgram) EnableStreamingEarlyTermination(enable bool) {
 // ProcessFileStreaming returns text-pattern matches from a file using chunked
 // streaming. Concurrent calls use independent scan state and the configuration
 // in effect when each call starts. Use ScanFile for full rule evaluation.
+//
+// Deprecated: Use [StreamingProcessor.ProcessFile] on a per-scan processor.
 func (cp *CompiledProgram) ProcessFileStreaming(ctx context.Context, filename string) ([]StreamingMatch, error) {
 	scan, err := cp.startStreamingScan()
 	if err != nil {
@@ -430,6 +440,8 @@ func (cp *CompiledProgram) ProcessFileStreaming(ctx context.Context, filename st
 // chunked streaming. Concurrent calls use independent scan state and the
 // configuration in effect when each call starts. Use Scan for full rule
 // evaluation.
+//
+// Deprecated: Use [StreamingProcessor.ProcessBytes] on a per-scan processor.
 func (cp *CompiledProgram) ProcessBytesStreaming(ctx context.Context, data []byte) ([]StreamingMatch, error) {
 	scan, err := cp.startStreamingScan()
 	if err != nil {
@@ -453,6 +465,8 @@ func (cp *CompiledProgram) startStreamingScan() (StreamingProcessor, error) {
 
 // GetStreamingProgress returns progress for the most recently started scan,
 // even if an earlier scan is still running.
+//
+// Deprecated: Use [StreamingProcessor.GetProgress] on the active processor.
 func (cp *CompiledProgram) GetStreamingProgress() (processed, total int64, percent float64, matches int) {
 	streamingMu.Lock()
 	defer streamingMu.Unlock()

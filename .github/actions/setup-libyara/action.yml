@@ -1,0 +1,50 @@
+name: Set up the libyara oracle
+description: Install the pinned yara and yarac binaries and add them to PATH
+
+runs:
+  using: composite
+  steps:
+    # Ubuntu 24.04 ships 4.5.0, which predates the required zero-length regex fixes.
+    - name: Cache libyara 4.5.8 oracle
+      id: yara-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/yara-oracle
+        key: ${{ runner.os }}-${{ runner.arch }}-libyara-4.5.8-84b0e3cc
+
+    - name: Build libyara 4.5.8 oracle
+      if: ${{ steps.yara-cache.outputs.cache-hit != 'true' }}
+      shell: bash
+      env:
+        YARA_COMMIT: 84b0e3cc0e42f8f8e6b84d19c97ec3ac6ff8aee8 # v4.5.8
+      run: |
+        needs_build_deps=0
+        for build_tool in cc make autoconf automake libtoolize pkg-config flex bison; do
+          command -v "$build_tool" >/dev/null || needs_build_deps=1
+        done
+        if [ "$needs_build_deps" -ne 0 ] || ! pkg-config --exists openssl; then
+          sudo apt-get update
+          sudo apt-get install -y build-essential autoconf automake libtool pkg-config libssl-dev flex bison
+        fi
+        source_dir=$(mktemp -d "$RUNNER_TEMP/yara-source.XXXXXX")
+        trap 'rm -rf "$source_dir"' EXIT
+        git init "$source_dir"
+        git -C "$source_dir" fetch --depth=1 https://github.com/VirusTotal/yara.git "$YARA_COMMIT"
+        git -C "$source_dir" checkout --detach FETCH_HEAD
+        cd "$source_dir"
+        ./bootstrap.sh
+        ./configure --disable-shared --prefix="$HOME/.cache/yara-oracle"
+        make -j"$(nproc)"
+        make install
+
+    - name: Validate libyara oracle and configure PATH
+      shell: bash
+      run: |
+        oracle_bin="$HOME/.cache/yara-oracle/bin"
+        expected_version=$(cat "$GITHUB_WORKSPACE/tests/integration/oracle-version.txt")
+        for tool in yara yarac; do
+          version=$("$oracle_bin/$tool" --version)
+          echo "$tool: $version (expected $expected_version)"
+          test "$version" = "$expected_version"
+        done
+        echo "$oracle_bin" >> "$GITHUB_PATH"

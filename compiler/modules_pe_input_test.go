@@ -183,7 +183,7 @@ rule not_pe {
 		{"Scan", func() (*ScanResult, error) { return s.Scan(midPE) }, []string{"headers", "prefix_imports", "exports_present", "overlay_nonzero"}},
 		{"ScanFile", func() (*ScanResult, error) { return s.ScanFile(midPath) }, []string{"headers", "prefix_imports", "exports_present", "overlay_nonzero"}},
 		{"ScanFileWithContext(Background)", func() (*ScanResult, error) { return s.ScanFileWithContext(context.Background(), midPath) }, []string{"headers", "prefix_imports", "exports_present", "overlay_nonzero"}},
-		{"ScanFileWithContext(Cancellable<128K)", func() (*ScanResult, error) { return s.ScanFileWithContext(cancelCtx, midPath) }, []string{"headers", "prefix_imports", "exports_undefined", "overlay_nonzero"}},
+		{"ScanFileWithContext(Cancellable)", func() (*ScanResult, error) { return s.ScanFileWithContext(cancelCtx, midPath) }, []string{"headers", "prefix_imports", "exports_present", "overlay_nonzero"}},
 		{"ScanReader", func() (*ScanResult, error) { return s.ScanReader(bytes.NewReader(midPE)) }, []string{"headers", "prefix_imports", "exports_undefined", "overlay_nonzero"}},
 		{"ScanReaderWithContext", func() (*ScanResult, error) { return s.ScanReaderWithContext(cancelCtx, bytes.NewReader(midPE)) }, []string{"headers", "prefix_imports", "exports_undefined", "overlay_nonzero"}},
 	} {
@@ -194,7 +194,7 @@ rule not_pe {
 		assertRules(t, "mid/"+tc.name, r, tc.want...)
 	}
 
-	// Case C: >= 128 KiB regular file. Cancellable ScanFileWithContext mmaps and exposes full exports;
+	// Case C: >= 128 KiB regular file. ScanFileWithContext exposes full exports;
 	// ScanReader remains bounded to 64 KiB prefix.
 	largePE := peWithOverlay(pefixture.Exports(false, 5200), 512)
 	if len(largePE) < fs.MinMmapFileSize {
@@ -211,7 +211,7 @@ rule not_pe {
 		want []string
 	}{
 		{"ScanFile", func() (*ScanResult, error) { return s.ScanFile(largePath) }, []string{"headers", "prefix_imports", "exports_present", "overlay_nonzero"}},
-		{"ScanFileWithContext(Cancellable>=128K)", func() (*ScanResult, error) { return s.ScanFileWithContext(cancelCtx, largePath) }, []string{"headers", "prefix_imports", "exports_present", "overlay_nonzero"}},
+		{"ScanFileWithContext(Cancellable)", func() (*ScanResult, error) { return s.ScanFileWithContext(cancelCtx, largePath) }, []string{"headers", "prefix_imports", "exports_present", "overlay_nonzero"}},
 		{"ScanReader", func() (*ScanResult, error) { return s.ScanReader(bytes.NewReader(largePE)) }, []string{"headers", "prefix_imports", "exports_undefined", "overlay_nonzero"}},
 	} {
 		r, err := tc.run()

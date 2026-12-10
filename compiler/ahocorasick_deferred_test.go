@@ -157,7 +157,7 @@ func TestDeferredAutomatonMatchesEagerConstruction(t *testing.T) {
 	if !reflect.DeepEqual(eager.rootLanes, deferred.rootLanes) {
 		t.Fatal("root lanes diverge")
 	}
-	if eager.states != nil || deferred.states != nil {
+	if eager.trieStates != nil || deferred.trieStates != nil {
 		t.Fatal("Compile retained construction states")
 	}
 	if deferred.GetStateCount() != eager.GetStateCount() {
@@ -195,7 +195,7 @@ func TestDeferredAutomatonSearchBuildsLazily(t *testing.T) {
 	if deferred.compiled {
 		t.Fatal("deferred automaton compiled before first search")
 	}
-	if deferred.states != nil {
+	if deferred.trieStates != nil {
 		t.Fatal("deferred automaton allocated trie states before first search")
 	}
 	if len(deferred.strings) != len(deferredPatternSet) {
@@ -214,7 +214,7 @@ func TestDeferredAutomatonSearchBuildsLazily(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("first search diverges:\ngot:  %+v\nwant: %+v", got, want)
 	}
-	if !deferred.compiled || deferred.states != nil {
+	if !deferred.compiled || deferred.trieStates != nil {
 		t.Fatal("first search did not materialize and release the trie")
 	}
 
@@ -282,7 +282,7 @@ func TestDeferredAutomatonResetKeepsDeferring(t *testing.T) {
 		t.Fatalf("Compile(): %v", err)
 	}
 	deferred.Reset()
-	if !deferred.deferred || deferred.compiled || deferred.states != nil {
+	if !deferred.deferred || deferred.compiled || deferred.trieStates != nil {
 		t.Fatal("Reset() dropped deferred construction mode")
 	}
 	if deferred.GetStateCount() != 1 {
@@ -298,8 +298,7 @@ func TestDeferredAutomatonResetKeepsDeferring(t *testing.T) {
 }
 
 // TestCompileReleasesConstructionStates pins the retained-memory contract:
-// after Compile the 1 KiB-per-state construction rows are gone, every scan
-// structure survives, and the memory estimate halves.
+// Compile releases the sparse trie and retains the tables and output ranges used for scanning.
 func TestCompileReleasesConstructionStates(t *testing.T) {
 	ac := newacAutomaton()
 	for _, p := range deferredPatternSet {
@@ -316,7 +315,7 @@ func TestCompileReleasesConstructionStates(t *testing.T) {
 	if err := ac.Compile(); err != nil {
 		t.Fatalf("Compile(): %v", err)
 	}
-	if ac.states != nil || ac.trieStates != nil || ac.trieEdges != nil || ac.trieRoot != nil || ac.trieOutputs != nil {
+	if ac.trieStates != nil || ac.trieEdges != nil || ac.trieRoot != nil || ac.trieOutputs != nil {
 		t.Fatal("Compile retained construction states")
 	}
 	compiledStates := ac.GetStateCount()
@@ -338,45 +337,6 @@ func TestCompileReleasesConstructionStates(t *testing.T) {
 	}
 	if preCompile == 0 {
 		t.Fatal("expected non-zero pre-compile memory estimate")
-	}
-}
-
-// TestRootDensityHelpersAcrossWidths drives rootIsDense/rootIsDense16
-// through every retained table layout.
-func TestRootDensityHelpersAcrossWidths(t *testing.T) {
-	dense := bytes.Repeat([]byte("a"), 64)
-	sparse := []byte("zzzz")
-	ac := &acAutomaton{
-		transitions16: []([256]uint16){{}},
-	}
-	ac.transitions16[0]['a'] = 1
-	if !ac.rootIsDense16(dense) || !ac.rootIsDense(dense) {
-		t.Fatal("16-bit root row reported sparse for dense input")
-	}
-	if ac.rootIsDense16(sparse) || ac.rootIsDense(sparse) {
-		t.Fatal("16-bit root row reported dense for sparse input")
-	}
-
-	wide := &acAutomaton{
-		transitions32: []([256]int32){{}},
-	}
-	wide.transitions32[0]['a'] = 1
-	if !wide.rootIsDense(dense) {
-		t.Fatal("32-bit root row reported sparse for dense input")
-	}
-	if wide.rootIsDense(sparse) {
-		t.Fatal("32-bit root row reported dense for sparse input")
-	}
-
-	raw := &acAutomaton{states: []acState{{}}}
-	raw.states[0].transitions['a'] = 1
-	if !raw.rootIsDense(dense) || raw.rootIsDense(sparse) {
-		t.Fatal("construction-state root row not honored")
-	}
-
-	empty := &acAutomaton{}
-	if empty.rootIsDense(dense) || empty.rootIsDense16(dense) {
-		t.Fatal("empty automaton reported a dense root")
 	}
 }
 
@@ -405,7 +365,7 @@ func TestPerRuleAutomatonStaysDeferredUntilLocalScan(t *testing.T) {
 	if rule.automaton == nil {
 		t.Fatal("text rule has no automaton")
 	}
-	if rule.automaton.compiled || rule.automaton.states != nil {
+	if rule.automaton.compiled || rule.automaton.trieStates != nil {
 		t.Fatal("CompileSource eagerly built the per-rule automaton")
 	}
 
@@ -426,7 +386,7 @@ func TestPerRuleAutomatonStaysDeferredUntilLocalScan(t *testing.T) {
 	if len(matches) != 1 || matches[0].Offset != 3 {
 		t.Fatalf("local match context = %+v, want one $needle at offset 3", matches)
 	}
-	if !rule.automaton.compiled || rule.automaton.states != nil {
+	if !rule.automaton.compiled || rule.automaton.trieStates != nil {
 		t.Fatal("local match-context search did not build the per-rule automaton")
 	}
 }
@@ -451,7 +411,7 @@ func TestUnmarshalDefersRuleAutomatons(t *testing.T) {
 	if !ok || rule.automaton == nil {
 		t.Fatal("loaded rule or automaton missing")
 	}
-	if rule.automaton.compiled || rule.automaton.states != nil {
+	if rule.automaton.compiled || rule.automaton.trieStates != nil {
 		t.Fatal("UnmarshalCompiledProgram eagerly built per-rule transition tables")
 	}
 
@@ -543,7 +503,7 @@ func TestStreamedScanBuildsPerRuleAutomaton(t *testing.T) {
 	if rule.automaton.compiled {
 		t.Fatal("streaming scan unnecessarily compiled the per-rule automaton")
 	}
-	if rule.automaton.states != nil {
+	if rule.automaton.trieStates != nil {
 		t.Fatal("streaming scan allocated construction states")
 	}
 }

@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"context"
@@ -248,7 +248,7 @@ func TestCLIHelperProcess(t *testing.T) {
 		}
 	}
 	os.Args = append([]string{"go-yara"}, os.Args[separator+1:]...)
-	main()
+	Main("")
 }
 
 func TestCLIExecutionErrorsExitNonZero(t *testing.T) {
@@ -450,12 +450,11 @@ func TestRunExecuteModeStreamsFromFile(t *testing.T) {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
 
+	if err := os.WriteFile(ruleFile, []byte(rule), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	out, err := captureOutputWithError(func() error {
-		args := &commandArgs{
-			enableStreaming: true,
-			chunkSize:       4,
-		}
-		return runExecuteMode(rule, dataFile, ruleFile, args)
+		return run([]string{ruleFile, "--literal-occurrences", "--chunk-size=4", dataFile})
 	})
 	if err != nil {
 		t.Fatalf("runExecuteMode() error = %v", err)
