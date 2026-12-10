@@ -110,5 +110,19 @@
       "releases"
     ],
     "notes": "Release prose review against main (#618–#623) on 2026-11-19 for v0.11.1. Documents dense-root and heavy-regex prefiltering improvements (#618–#622) and refreshed cross-engine comparison numbers in CHANGELOG.md, README.md, releases.mdx, performance.mdx, and compatibility.mdx. Retains Go 1.27.0 and format 20."
+  },
+  "v0.12.0": {
+    "pages": [
+      "index",
+      "quickstart",
+      "installation",
+      "scanning",
+      "compatibility",
+      "modules",
+      "performance",
+      "cli",
+      "releases"
+    ],
+    "notes": "Reviewed all nine pages for v0.12.0. Updated the tagged CLI install and literal-occurrence flag, packet capture examples, regular-file and reader semantics, hook timing, and compatibility notes. The quickstart still uses a tagged dependency and a versioned playground. Prior benchmark measurements retain their original versions. The release writes format 22, reads formats 4–22, and retains the Go 1.27.0 minimum."
   }
 }

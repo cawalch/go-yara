@@ -5,9 +5,9 @@ unicast DNS exchanges, and TLS certificate-name evidence in a capture.
 [Compare an update rule revision](#review-an-update-detection-rule) using two
 synthetic captures. The docs site runs the same rules in a local Wasm worker.
 
-Use a current go-yara source checkout for the CLI commands. The published
-v0.11.1 CLI predates `import "pcap"`. The TLS examples use synthetic PcapNG
-fixtures from the pinned go-pcap dependency.
+Run the CLI commands from a go-yara v0.12.0 source checkout to use the bundled
+rules and captures. The TLS examples use synthetic PcapNG fixtures from the
+pinned go-pcap dependency.
 
 ## Triage a certificate-name alert after a proxy change
 

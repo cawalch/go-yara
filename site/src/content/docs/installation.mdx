@@ -40,12 +40,18 @@ Run `go-yara --help` to confirm the executable is available, then [scan a file](
 
 ## Build from source
 
+{release.format >= 22 && <>
+<p>With Go installed, install the scanner directly from the release tag.</p>
+<Code code={`go install github.com/cawalch/go-yara/cmd/go-yara@${release.version}`} lang="sh" />
+<p>Go writes the executable to <code>GOBIN</code>, or to <code>bin</code> under <code>GOPATH</code> by default. Add that directory to your <code>PATH</code> to run <code>go-yara</code>.</p>
+</>}
+
 With Git and a supported Go toolchain installed:
 
 <Code code={`git clone https://github.com/cawalch/go-yara.git
 cd go-yara
 git checkout ${release.version}
-go build -o go-yara ./cmd
+go build -o go-yara ${release.format >= 22 ? './cmd/go-yara' : './cmd'}
 ./go-yara --help`} lang="sh" />
 
 Building with `-o go-yara` gives the executable the name used throughout these docs. On Windows, use `-o go-yara.exe`.
@@ -54,9 +60,7 @@ Building with `-o go-yara` gives the executable the name used throughout these d
 
 With Go 1.27 or later, the experimental SIMD build can accelerate parts of literal matching and case folding:
 
-```sh
-GOEXPERIMENT=simd go build -o go-yara ./cmd
-```
+<Code code={`GOEXPERIMENT=simd go build -o go-yara ${release.format >= 22 ? './cmd/go-yara' : './cmd'}`} lang="sh" />
 
 Scalar paths remain available on unsupported platforms and when SIMD is disabled with `GODEBUG=simd=0`. Measure your rule set and inputs before choosing a build; [performance guidance](/go-yara/performance/) explains what to compare.
 

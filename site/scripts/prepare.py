@@ -42,9 +42,8 @@ def prepare(ref, check_only):
             if output != expected:
                 raise ValueError(f"{ref}: {name}: expected {expected!r}, got {output!r}")
             print(f"{ref}: {name} example passed", flush=True)
-        # Unreleased capture examples are explicitly marked on the modules page.
-        # They belong to HEAD, not to the stable-release reference build.
-        if ref == "HEAD":
+        catalog = json.loads(run(["go", "run", str(SITE / "examples/catalog/main.go")], source, env=env))
+        if catalog["format"] >= 22:
             capture_examples = {
                 "dns-failure": ("testdata/service.pcap", 'required_service_dns_failure name="api.example" resolver=192.0.2.53:53 rcode=3 query_frame=1 reply_frame=2\nrequired_service_dns_failure name="api.example" resolver=192.0.2.53:53 rcode=2 query_frame=3 reply_frame=4\n'),
                 "http-hunts": ("testdata/hunts.pcap", 'unexpected_server_webhook_post frame=2 time_ns=1700000000002469134 flow=0 stream=0 source=192.0.2.10 POST webhook.site\nunapproved_decoy_route_access frame=11 time_ns=1700000000013580237 flow=5 stream=3 source=192.0.2.12 GET app.example\n'),
@@ -54,21 +53,25 @@ def prepare(ref, check_only):
                 output = run(["go", "run", f"./examples/pcap/{name}",
                               f"./examples/pcap/{name}/{fixture}"], source, env=env)
                 if output != expected:
-                    raise ValueError(f"HEAD: {name}: expected {expected!r}, got {output!r}")
-                print(f"HEAD: {name} capture example passed", flush=True)
+                    raise ValueError(f"{ref}: {name}: expected {expected!r}, got {output!r}")
+                print(f"{ref}: {name} capture example passed", flush=True)
             run(["go", "test", "./compiler", "-run", "^TestPCAP(Example|Name|Triage)Rules$"], source, env=env)
             run(["go", "test", "./compiler", "./internal/rulecompare",
                  "-run", "^(TestPCAPTransactionRules|TestPCAPConfigResponseExample|TestComparePCAP|TestCompareCorpus.*)$"], source, env=env)
-        catalog = json.loads(run(["go", "run", str(SITE / "examples/catalog/main.go")], source, env=env))
         binary = temp / "go-yara"
-        if (source / "cmd/go-yara").is_dir():
+        if catalog["format"] >= 22:
             run(["go", "install", "./cmd/go-yara"], source, env={**env, "GOBIN": str(temp)})
             banner = run([str(binary), "--version"], source, stderr=subprocess.STDOUT)
             if not banner.startswith("go-yara version "):
                 raise ValueError(f"Unexpected installed CLI version: {banner!r}")
         else:
             run(["go", "build", "-o", str(binary), "./cmd"], source, env=env)
-        if ref == "HEAD":
+        if catalog["format"] >= 22:
+            config = "examples/pcap/config-response"
+            for capture, expected in [("tampered.pcap", f"tampered_config_response {config}/tampered.pcap\n"), ("unrelated.pcap", "")]:
+                output = run([str(binary), f"{config}/config.yar", f"{config}/{capture}"], source, env=env)
+                if output != expected:
+                    raise ValueError(f"{ref}: {capture}: expected {expected!r}, got {output!r}")
             dependency = run(["go", "list", "-m", "-f", "{{.Dir}}", "github.com/cawalch/go-pcap"], source, env=env).strip()
             fixtures = Path(dependency) / "testdata/deployments"
             watched = run(["go", "run", "./examples/pcap/dns-watch", str(fixtures / "iot.pcapng")], source, env=env)
@@ -81,7 +84,7 @@ def prepare(ref, check_only):
             triage = run([str(binary), "examples/pcap/tls-triage.yar", proxy], source, env=env)
             if triage:
                 raise ValueError(f"Missing certificates must not produce TLS triage matches: {triage!r}")
-            print("HEAD: DNS watch and TLS capture examples passed", flush=True)
+            print(f"{ref}: DNS watch and TLS capture examples passed", flush=True)
         cli_env = {**env, "PATH": str(temp) + os.pathsep + env["PATH"]}
         output = run(["sh", str(SITE / "examples/cli.sh")], temp, env=cli_env)
         lines = output.splitlines()
@@ -90,6 +93,10 @@ def prepare(ref, check_only):
         hit = json.loads(lines[1])
         if hit["rule"] != "greeting" or hit["matches"][0]["offset"] != 0:
             raise ValueError(f"Unexpected CLI match: {hit}")
+        occurrence_flag = "--literal-occurrences" if catalog["format"] >= 22 else "--streaming"
+        occurrences = run([str(binary), "greeting.yar", occurrence_flag, "--chunk-size", "1024", "sample.txt"], temp, env=cli_env)
+        if "Rule: greeting, Pattern: $text, Offset: 0, Length: 5" not in occurrences:
+            raise ValueError(f"{ref}: missing literal occurrence at offset 0: {occurrences!r}")
         for mode in ["compile", "lex", "parse"]:
             run([str(binary), "greeting.yar", f"--mode={mode}"], temp, env=cli_env)
         directory_output = run(["sh", str(SITE / "examples/cli-directory.sh")], temp, env=cli_env)

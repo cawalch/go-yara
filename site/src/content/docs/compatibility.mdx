@@ -6,6 +6,7 @@ description: Check go-yara's supported YARA features, missing native modules, nu
 import { Code } from '@astrojs/starlight/components';
 import patterns from '../../../examples/patterns/main.go?raw';
 import patternsOutput from '../../../examples/patterns/output.txt?raw';
+import release from '../../generated/release.json';
 
 `go-yara` implements YARA parsing, compilation, and scanning in Go. Compatibility depends on the rule features and modules you use. Compile your own corpus and compare expected outcomes before replacing libyara.
 
@@ -48,7 +49,7 @@ Measured on Apple M3 Max (`-p 4`, median of 3 CLI runs via `/usr/bin/time -l`). 
 
 The matching architecture has substantial overlap. Atom selection, verification strategy, condition execution, and result handling can each affect performance. go-yara's lack of a native dependency is a deployment property; it does not establish a scanning-speed advantage. The [performance page](/go-yara/performance/) explains its algorithms, measurements, and benchmark conditions.
 
-For rules that depend on bundled ELF or .NET analysis, libyara and YARA-X already provide those parsers; native PE rules can use go-yara's pure-Go `pe` module starting in v0.10.0 within its [documented directory limits](https://github.com/cawalch/go-yara/blob/main/docs/pe-module.md). Exposing other application-parsed data through a go-yara host module requires an adapter and compatible field semantics. Similarly, a rule accepted by one engine may need changes in another: YARA-X documents differences in regex escapes, base64 patterns, modifiers, and other constructs, while go-yara's differences are listed below.
+For rules that depend on bundled ELF or .NET analysis, libyara and YARA-X already provide those parsers; native PE rules can use go-yara's pure-Go `pe` module starting in v0.10.0 within its <a href={`https://github.com/cawalch/go-yara/blob/${release.version}/docs/pe-module.md`}>documented directory limits</a>. Exposing other application-parsed data through a go-yara host module requires an adapter and compatible field semantics. Similarly, a rule accepted by one engine may need changes in another: YARA-X documents differences in regex escapes, base64 patterns, modifiers, and other constructs, while go-yara's differences are listed below.
 
 Sources: libyara's [atom selection](https://github.com/VirusTotal/yara/blob/v4.5.8/libyara/atoms.c), [Aho–Corasick implementation](https://github.com/VirusTotal/yara/blob/v4.5.8/libyara/ahocorasick.c), [condition interpreter](https://github.com/VirusTotal/yara/blob/v4.5.8/libyara/exec.c), and [modules](https://github.com/VirusTotal/yara/tree/v4.5.8/libyara/modules); YARA-X's [compiler](https://github.com/VirusTotal/yara-x/blob/v1.22.0/lib/src/compiler/mod.rs), [scanner](https://github.com/VirusTotal/yara-x/blob/v1.22.0/lib/src/scanner/mod.rs), [Wasm runtime](https://github.com/VirusTotal/yara-x/blob/v1.22.0/lib/src/wasm/runtime/mod.rs), [Go binding](https://github.com/VirusTotal/yara-x/blob/v1.22.0/go/main.go), and [modules](https://github.com/VirusTotal/yara-x/tree/v1.22.0/lib/src/modules). The upstream [API comparison](https://virustotal.github.io/yara-x/docs/intro/yara-x-vs-yara/) and [language differences](https://virustotal.github.io/yara-x/docs/writing_rules/differences-with-yara/) provide migration details.
 
@@ -56,7 +57,7 @@ Sources: libyara's [atom selection](https://github.com/VirusTotal/yara/blob/v4.5
 
 ## Supported rule features
 
-Rules can use text strings, hex patterns with wildcards and jumps, regular expressions, string counts and offsets, condition operators, and rule references. The built-in scalar/range modules are `hash`, `math`, `string`, and `time`; their [function signatures](/go-yara/modules/#built-in-signatures) are generated from the documented release. Starting in v0.10.0, go-yara also bundles a pure-Go `pe` module backed by `go-pe` (headers, sections, standard imports/exports and regex queries, `imphash`, resources, `version_info`, Rich headers, `pdb_path`, Authenticode metadata and offline integrity verification, `declared_extent`/`input_truncated`, `is_dotnet()`, and `pe.overlay.data_offset`/`data_size`/`certificate_size` in v0.11.0; see [PE module coverage](https://github.com/cawalch/go-yara/blob/main/docs/pe-module.md)).
+Rules can use text strings, hex patterns with wildcards and jumps, regular expressions, string counts and offsets, condition operators, and rule references. The built-in scalar/range modules are `hash`, `math`, `string`, and `time`; their [function signatures](/go-yara/modules/#built-in-signatures) are generated from the documented release. Starting in v0.10.0, go-yara also bundles a pure-Go `pe` module backed by `go-pe` (headers, sections, standard imports/exports and regex queries, `imphash`, resources, `version_info`, Rich headers, `pdb_path`, Authenticode metadata and offline integrity verification, `declared_extent`/`input_truncated`, `is_dotnet()`, and `pe.overlay.data_offset`/`data_size`/`certificate_size` in v0.11.0; see <a href={`https://github.com/cawalch/go-yara/blob/${release.version}/docs/pe-module.md`}>PE module coverage</a>).
 
 Native `elf`, `cuckoo`, and `dotnet` parsers are not bundled, and delayed PE imports, flagged import queries, single-argument/mixed regex `pe.imports`, `signatures[i].valid_on(timestamp)`, and `signatures[i].file_digest` remain unsupported. A structured host module can expose data supplied by your application, but it does not supply those parsers or make an existing native module interchangeable.
 
@@ -101,7 +102,9 @@ For `min` and `max`, untyped external arguments retain the declared integer resu
 
 Native `string.to_int` behavior for a binary prefix can vary with the host C library and build. A native result on one machine is not a portable rule contract.
 
-The current source checkout aligns `icontains`, `iequals`, `istartswith`, and `iendswith` with libyara's byte comparisons. They fold ASCII letters and compare every other byte exactly, including embedded NULs. This correction is unreleased. Recompile rules whose cached conditions were folded from string literals to apply it.
+{release.format >= 22 ? <p><code>icontains</code>, <code>iequals</code>, <code>istartswith</code>, and <code>iendswith</code> fold ASCII letters and compare every other byte exactly, including embedded NULs. Recompile rules whose cached conditions were folded from string literals to apply this behavior.</p> : <p>The current source checkout aligns <code>icontains</code>, <code>iequals</code>, <code>istartswith</code>, and <code>iendswith</code> with libyara's byte comparisons. They fold ASCII letters and compare every other byte exactly, including embedded NULs. This correction is unreleased. Recompile rules whose cached conditions were folded from string literals to apply it.</p>}
+
+{release.format >= 22 && <p><code>#a in (min..max)</code> returns the number of occurrences whose starting offsets fall within the inclusive range. Old compiled artifacts preserve their original behavior. Recompile from rule source to apply the corrected count.</p>}
 
 ## go-yara extensions
 
@@ -111,7 +114,9 @@ Structured host modules, the `external` declaration syntax, and evidence extract
 
 ## Streaming and compiled artifacts
 
-The CLI's `--streaming` mode reports literal text-pattern matches without complete condition evaluation. `ScanReader` and `MatchesReader` evaluate full rule conditions, regex, and hex patterns using bounded input windows. Retained occurrences and result data can grow with matches. Sparse block scanning retains supplied blocks.
+{release.format >= 22 ? <p>The CLI's <code>--literal-occurrences</code> mode reports raw literal text-pattern occurrences. <code>ScanReader</code> and <code>MatchesReader</code> evaluate rule conditions, regex, and hex patterns using bounded input windows. Retained occurrences and result data can grow with matches. Sparse block scanning retains supplied blocks.</p> : <p>The CLI's <code>--streaming</code> mode reports literal text-pattern matches without complete condition evaluation. <code>ScanReader</code> and <code>MatchesReader</code> evaluate full rule conditions, regex, and hex patterns using bounded input windows. Retained occurrences and result data can grow with matches. Sparse block scanning retains supplied blocks.</p>}
+
+{release.format >= 22 && <p>For complete-file PE operations and integer reads beyond the first 64 KiB, use a byte slice or scan a regular file. Supplying a context deadline preserves the regular-file input contract. Reader scans and scans of non-regular files use a retained prefix for those operations. See the <a href="/go-yara/scanning/#reader-verification-boundaries">reader verification limits</a>.</p>}
 
 Serialized go-yara programs use a project-specific format. They are not libyara compiled-rule files. Check the [upgrade rules](/go-yara/releases/#compiled-rule-caches) before sharing caches between versions, including the [v0.10.0 format-20 migration](/go-yara/releases/#upgrade-to-v0100). Use `WithStrictLibyaraCompatibility(true)` (v0.10.0+) when your pipeline requires libyara compile-time rejections for unreferenced strings or empty wildcard string sets.
 

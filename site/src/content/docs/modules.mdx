@@ -3,7 +3,7 @@ title: Built-in and host modules
 description: Look up go-yara module signatures, understand range arguments and undefined values, and bind typed application data to YARA rules.
 ---
 
-import { Code } from '@astrojs/starlight/components';
+import { Aside, Code } from '@astrojs/starlight/components';
 import PCAPReview from '../../components/PCAPReview.astro';
 import configRule from '../../../../examples/pcap/config-response/config.yar?raw';
 import entityOutput from '../../../../examples/pcap/update-review/entity-output.txt?raw';
@@ -13,6 +13,8 @@ import ModuleTable from '../../components/ModuleTable.astro';
 import example from '../../../examples/modules/main.go?raw';
 import release from '../../generated/release.json';
 import ArchitectureDiagram from '../../components/ArchitectureDiagram.astro';
+
+export const pcapReference = `https://github.com/cawalch/go-yara/blob/${release.format >= 22 ? release.version : 'main'}/docs/pcap-module.md`;
 
 Modules make functions and typed data available to rule conditions. Import a built-in module by name, or register a host module when creating the compiler.
 
@@ -24,11 +26,11 @@ Signatures from the release's `hash`, `math`, `string`, and `time` module regist
 
 Starting in v0.10.0, the built-in pure-Go `pe` module adds PE32/PE32+ header, section, RVA/overlay, `declared_extent`/`input_truncated`, `is_dotnet()`, `is_dll()`, `is_32bit()`/`is_64bit()`, full-file checksum, standard import/export and regex query, `imphash()`, resource, `version_info`, Rich header, CodeView `pdb_path`, and Authenticode metadata/offline verification fields without CGO; non-PE rules incur zero PE allocation or parse overhead. See [PE module coverage and limits](https://github.com/cawalch/go-yara/blob/main/docs/pe-module.md) for all signatures, host snapshot rules, and the `pe.number_of_imports > 0` guard recommended with `pe.imphash()`.
 
-## Packet capture examples (unreleased)
+## Packet capture examples
 
-:::caution[Source checkout and browser preview]
-Use a current source checkout for the CLI commands. The PCAP fields in these examples are not available in the stable release.
-:::
+{release.format >= 22
+  ? <p>Import <code>"pcap"</code> to scan HTTP/1 transactions, DNS exchanges and TLS certificate-name evidence in PCAP and PcapNG files. The commands below use the fixtures from the <a href={`https://github.com/cawalch/go-yara/tree/${release.version}/examples/pcap`}>{release.version} source checkout</a>.</p>
+  : <Aside type="caution" title="Source checkout and browser preview"><span id="packet-capture-examples-unreleased">Use a current source checkout for the CLI commands. The PCAP fields in these examples are not available in the stable release.</span></Aside>}
 
 ### Check what an app received over HTTP
 
@@ -38,11 +40,9 @@ An app requests `/config.json`. To find a tampered response, check the request a
 
 From the go-yara repository root:
 
-```sh
-fixture=examples/pcap/config-response
-go run ./cmd "$fixture/config.yar" "$fixture/tampered.pcap"
-go run ./cmd "$fixture/config.yar" "$fixture/unrelated.pcap"
-```
+<Code code={`fixture=examples/pcap/config-response
+go run ${release.format >= 22 ? './cmd/go-yara' : './cmd'} "$fixture/config.yar" "$fixture/tampered.pcap"
+go run ${release.format >= 22 ? './cmd/go-yara' : './cmd'} "$fixture/config.yar" "$fixture/unrelated.pcap"`} lang="sh" />
 
 The first command prints `tampered_config_response examples/pcap/config-response/tampered.pcap`. The second prints nothing: `/config.json` returns normal content, and only the response to `/debug` contains the marker. A missing or incomplete response can also produce no match; that does not show that the response was clean.
 
@@ -57,7 +57,7 @@ A responder has a revoked build identifier and a proxy capture. The baseline che
 
 <PCAPReview />
 
-The preview runs both revisions in one local Go worker. Choose **Same rule, different response** to see both revisions match `revoked_update` while the supporting response moves from packet 3 to packet 7. **Clipped update response** shows an unobservable result. Edit the rules and evidence rule name or choose a local PCAP or PcapNG up to 1 MiB. The worker reads local files inside the browser.
+The browser preview runs both revisions in one local Go worker built from the current source checkout. Choose **Same rule, different response** to see both revisions match `revoked_update` while the supporting response moves from packet 3 to packet 7. **Clipped update response** shows an unobservable result. Edit the rules and evidence rule name or choose a local PCAP or PcapNG up to 1 MiB. The worker reads local files inside the browser.
 
 ```sh
 fixture=examples/pcap/update-review
@@ -65,7 +65,7 @@ go run ./cmd/compare -baseline "$fixture/baseline.yar" -candidate "$fixture/cand
   positive="$fixture/positive.pcap" control="$fixture/control.pcap"
 ```
 
-The JSON report contains added and removed rule names, fixture digests, and compiled-rule digests. Capture packet indices locate the observed exchange. Decoded body bytes have their own offsets. [Packet capture fields](https://github.com/cawalch/go-yara/blob/main/docs/pcap-module.md)
+The JSON report contains added and removed rule names, fixture digests, and compiled-rule digests. Capture packet indices locate the observed exchange. Decoded body bytes have their own offsets. <a href={pcapReference}>Packet capture fields</a>
 
 Use the versioned manifest to also check which exchange supports a match. Each fixture pins its capture digest and names a public rule in both revisions.
 
@@ -101,7 +101,7 @@ The `206` carries the same 30 bytes as the complete response. Its `Content-Range
 - `pcap.dns` holds unicast DNS rows on TCP or UDP port 53. Each row exposes `pairing` and the observed `query` or `reply`. Use the record's `complete` field and original packet index when interpreting answers.
 - `pcap.tls` exposes flow indices and observed TLS certificate name agreement. Undefined name agreement means the comparison lacks evidence.
 
-Extraction runs on first evaluated access to each collection. An undefined collection means the input or scan could not supply it. `pcap.capture_truncated` identifies a captured container with an incomplete tail. Check the capture point and decoded row coverage when interpreting absence. [TLS triage and capture limits](https://github.com/cawalch/go-yara/blob/main/docs/pcap-module.md)
+Extraction runs on first evaluated access to each collection. An undefined collection means the input or scan could not supply it. `pcap.capture_truncated` identifies a captured container with an incomplete tail. Check the capture point and decoded row coverage when interpreting absence. <a href={pcapReference}>TLS triage and capture limits</a>
 
 ## Function arguments
 
