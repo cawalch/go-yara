@@ -193,6 +193,7 @@ func (cp *CompiledProgram) prepare(validateCacheKeys bool) error {
 			}
 		}
 		rule.BuildStringIndex()
+		rule.streamCountOnly = canCountStreamMatches(rule)
 		if len(rule.HeaderConstraints) > 0 || len(rule.mandatoryAssertions) > 0 {
 			cp.hasHeaderOrMandatoryAssertions = true
 		}
