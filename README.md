@@ -139,8 +139,8 @@ to v0.11.1. See [cache compatibility and upgrades](https://cawalch.github.io/go-
 
 ## Development
 
-Run `make test` for the Go tests or `make check` for the full set of local checks.
-Use `make bench-scan` to measure scanner throughput and `make perf-gate BASE=origin/main`
-to compare your checkout with a baseline.
+Run `make test` for Go tests and `make help` for all build and validation targets.
+See the [contributor guide](CONTRIBUTING.md) for tool versions, focused checks,
+and benchmark comparisons.
 
 [Runnable examples](site/examples/) · [Performance guide](https://cawalch.github.io/go-yara/performance/) · [YARA Forge benchmarks](scripts/forge-perf/) · [Security policy](SECURITY.md) · [MIT license](LICENSE)
