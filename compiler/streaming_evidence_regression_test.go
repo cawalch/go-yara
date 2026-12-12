@@ -564,7 +564,7 @@ rule hit {
 		t.Fatalf("os.WriteFile() err = %v", err)
 	}
 
-	sp := NewStreamingProcessor(program)
+	sp := NewLiteralOccurrenceScanner(program)
 	sp.ChunkSize = 16
 	sp.BufferSize = 16
 
