@@ -1,18 +1,9 @@
 # Native PE module
 
-Status: headers, sections, section lookup, RVA-to-file-offset mapping, overlay
-metadata, standard import metadata, ordinal display aliases, queries, and
-import hash, and export counts, details, timestamps, DLL names, name/ordinal
-queries, and index lookups implemented. DLL and bitness classification helpers
-reuse the header cache. Follow-up work is tracked in
-[#359](https://github.com/cawalch/go-yara/issues/359).
-
-The PE module lets pure-Go applications evaluate binary metadata conditions
-without linking libyara. The implementation covers headers, sections, section
-lookup, RVA mapping, overlay metadata, standard import counts, details, ordinal
-aliases, queries, and imphash, export metadata and queries, and related
-constants. See [PE metadata](../pe-module.md) for the supported fields and
-compatibility limits.
+> **Archived design.** [Issue #359](https://github.com/cawalch/go-yara/issues/359)
+> is closed. This document records the original implementation decisions.
+> Use the [PE module reference](../pe-module.md) for current features and
+> [input limits](../pe-module.md#input-limits-and-compatibility).
 
 ## Library boundary
 
@@ -115,12 +106,7 @@ cancellable scans (`cancelDone != nil`):
 
 ## Follow-up work
 
-Additional import overloads, delayed imports, import address-table RVAs, regex
-export queries, resources, Rich headers, whole-file checksums (`#480`),
-Authenticode (`#481`), standalone `ReaderAt` (`go-pe#16`), and opt-in
-process-memory VA behavior remain outside this phase. Each addition needs a
-bounded parsing design, differential coverage, and performance measurements.
-The Authenticode work also needs explicit certificate and signature-verification
-semantics; exposing a certificate alone must not imply a verified signature.
-Process-memory PE support requires an explicit virtual-address mode rather than
-interpreting `MemoryBlock` file offsets as virtual addresses.
+The original proposal deferred several features that have since shipped,
+including [resources](../pe-module.md#resources), [checksums](../pe-module.md#checksum-calculation),
+and [signature verification](../pe-module.md#signatures). The current reference
+lists the remaining compatibility limits.

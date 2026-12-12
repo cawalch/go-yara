@@ -1,5 +1,9 @@
 # PE Capability Report (YARA Forge 20261108)
 
+> **Historical measurements.** These results and feature estimates apply to
+> the pinned corpus and implementation below. See the [PE module reference](pe-module.md)
+> for current support.
+
 This report benchmarks `go-yara`'s compiler, `pe` module coverage, non-PE compiler blockers, and planned PE feature benefit against a pinned snapshot of the public YARA Forge full rule corpus. Bulk third-party rules are excluded from the repository; pinned hashes, source manifests, minimized parser/compiler reproducers, and generated PE fixture tests provide full reproducibility.
 
 ## Pinned Corpus & Verification Metadata
