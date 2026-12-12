@@ -282,13 +282,14 @@ func (s *Scanner) canRuleEarlyTerminate(rule *CompiledRule, headerLen int) bool 
 }
 
 type streamAccumulator struct {
-	pcapReader         io.ReaderAt
-	fileSize           int64
-	headerBlock        []byte
-	accumulatedSpans   map[string]map[string][]matchSpan
-	accumulatedMatches map[string]map[string][]Match
-	captureInputs      map[string]map[string][]captureInput
-	profileCounts      map[string]windowProfileCounts
+	pcapReader       io.ReaderAt
+	fileSize         int64
+	headerBlock      []byte
+	accumulatedSpans map[string]map[string][]matchSpan
+	// matchData holds optional byte prefixes in accumulatedSpans order.
+	matchData     map[string]map[string][][]byte
+	captureInputs map[string]map[string][]captureInput
+	profileCounts map[string]windowProfileCounts
 }
 
 // retainHeader appends only the unseen prefix bytes from a contiguous scan window.
@@ -374,19 +375,14 @@ func (s *Scanner) scanReaderStream(ctx context.Context, r io.Reader, boolean boo
 	}
 	buf := s.streamBuf[:neededBuf]
 
-	recordMatches := !s.omitMatches
-	var accumulatedMatches map[string]map[string][]Match
-	if recordMatches {
-		accumulatedMatches = make(map[string]map[string][]Match)
+	var overlapLen int
+	acc := &streamAccumulator{
+		headerBlock:      s.streamHeaderBuf[:0],
+		accumulatedSpans: make(map[string]map[string][]matchSpan),
 	}
-	var (
-		overlapLen int
-		acc        = &streamAccumulator{
-			headerBlock:        s.streamHeaderBuf[:0],
-			accumulatedSpans:   make(map[string]map[string][]matchSpan),
-			accumulatedMatches: accumulatedMatches,
-		}
-	)
+	if !s.omitMatches && s.matchDataMax > 0 {
+		acc.matchData = make(map[string]map[string][][]byte)
+	}
 	// ReaderAt offsets are absolute while Read starts at the current position.
 	// Only seek when the compiled program can request native capture data.
 	_, suppliedPCAP := s.moduleData["pcap"]
@@ -547,7 +543,9 @@ func (s *Scanner) scanReaderStream(ctx context.Context, r io.Reader, boolean boo
 				if pattern, ok := rule.RegexPatterns[strID]; ok {
 					horizon = s.streamRegexHorizon(pattern)
 				}
-				needsEvidenceData := s.evidenceMax > 0 && len(rule.CaptureBindings[strID]) > 0
+				public := !s.omitMatches && !rule.IsPrivateString(strID)
+				keepData := public && acc.matchData != nil
+				keepEvidence := public && s.evidenceMax > 0 && len(rule.CaptureBindings[strID]) > 0
 				for _, sp := range spans {
 					if !window.owns(sp, horizon) {
 						continue
@@ -571,16 +569,20 @@ func (s *Scanner) scanReaderStream(ctx context.Context, r io.Reader, boolean boo
 						Offset: absStart,
 						Length: sp.Length,
 					})
-					if recordMatches {
-						acc.recordSpanMatch(streamMatchRecord{
-							rule:              rule,
-							strID:             strID,
-							span:              sp,
-							absStart:          absStart,
-							chunkOffset:       chunkOffset,
-							windowData:        windowData,
-							matchDataMax:      s.matchDataMax,
-							needsEvidenceData: needsEvidenceData,
+					// The window is reused. Save only requested bytes until we know
+					// which rules need public Match records.
+					if keepData {
+						if acc.matchData[rule.Name] == nil {
+							acc.matchData[rule.Name] = make(map[string][][]byte)
+						}
+						n := min(sp.Length, s.matchDataMax)
+						prefix := copyBytes(windowData[sp.Offset : sp.Offset+int64(n)])
+						acc.matchData[rule.Name][strID] = append(acc.matchData[rule.Name][strID], prefix)
+					}
+					if keepEvidence {
+						acc.recordCaptureInput(rule, strID, captureInput{
+							data: windowData, base: chunkOffset,
+							start: int(sp.Offset), end: int(sp.Offset) + sp.Length,
 						})
 					}
 				}
@@ -773,10 +775,10 @@ func (s *Scanner) evaluateStreamMatches(
 	}
 
 	err = s.finalizeMatchedRulesCore(ctx, result, s.streamEarlyTermination, func(rule *CompiledRule) (map[string][]Match, map[string][]EvidenceFinding, error) {
-		var ruleMatches map[string][]Match
-		if !s.omitMatches {
+		ruleMatches := result.Matches[rule.Name]
+		if !s.omitMatches && s.reportedMatchesOnly {
 			ruleMatches = materializeStreamRuleMatches(acc, rule)
-			if result.Matches != nil && ruleMatches != nil {
+			if ruleMatches != nil {
 				result.Matches[rule.Name] = ruleMatches
 			}
 		}
@@ -790,78 +792,27 @@ func (s *Scanner) evaluateStreamMatches(
 	return result, nil
 }
 
-type streamMatchRecord struct {
-	rule              *CompiledRule
-	strID             string
-	span              matchSpan
-	absStart          int64
-	chunkOffset       int64
-	windowData        []byte
-	matchDataMax      int
-	needsEvidenceData bool
-}
-
-func (acc *streamAccumulator) recordSpanMatch(rec streamMatchRecord) {
-	if rec.rule.IsPrivateString(rec.strID) {
-		return
-	}
-	if acc.accumulatedMatches[rec.rule.Name] == nil {
-		acc.accumulatedMatches[rec.rule.Name] = make(map[string][]Match)
-	}
-	raw := rec.windowData[rec.span.Offset : rec.span.Offset+int64(rec.span.Length)]
-	var matchedData []byte
-	truncated := false
-	if rec.matchDataMax > 0 {
-		copyLen := len(raw)
-		if copyLen > rec.matchDataMax {
-			copyLen = rec.matchDataMax
-			truncated = true
-		}
-		matchedData = copyBytes(raw[:copyLen])
-	}
-	acc.accumulatedMatches[rec.rule.Name][rec.strID] = append(acc.accumulatedMatches[rec.rule.Name][rec.strID], Match{
-		Pattern:              rec.strID,
-		Offset:               rec.absStart,
-		Length:               rec.span.Length,
-		MatchedData:          matchedData,
-		MatchedDataTruncated: truncated,
-	})
-	if !rec.needsEvidenceData {
-		return
-	}
+func (acc *streamAccumulator) recordCaptureInput(rule *CompiledRule, strID string, input captureInput) {
 	if acc.captureInputs == nil {
 		acc.captureInputs = make(map[string]map[string][]captureInput)
 	}
-	if acc.captureInputs[rec.rule.Name] == nil {
-		acc.captureInputs[rec.rule.Name] = make(map[string][]captureInput)
+	if acc.captureInputs[rule.Name] == nil {
+		acc.captureInputs[rule.Name] = make(map[string][]captureInput)
 	}
 	margin := 0
-	if hasPositiveBindingGroups(rec.rule.CaptureBindings[rec.strID]) {
+	if hasPositiveBindingGroups(rule.CaptureBindings[strID]) {
 		margin = streamingLookaheadContext
 	}
-	srcStart := max(0, int(rec.span.Offset)-margin)
-	srcEnd := min(len(rec.windowData), int(rec.span.Offset)+rec.span.Length+margin)
-	startInSrc := int(rec.span.Offset) - srcStart
-	acc.captureInputs[rec.rule.Name][rec.strID] = append(acc.captureInputs[rec.rule.Name][rec.strID], captureInput{
-		data:  copyBytes(rec.windowData[srcStart:srcEnd]),
-		start: startInSrc,
-		end:   startInSrc + rec.span.Length,
-		base:  rec.chunkOffset + int64(srcStart),
-	})
+	srcStart := max(0, input.start-margin)
+	srcEnd := min(len(input.data), input.end+margin)
+	input.data = copyBytes(input.data[srcStart:srcEnd])
+	input.start -= srcStart
+	input.end -= srcStart
+	input.base += int64(srcStart)
+	acc.captureInputs[rule.Name][strID] = append(acc.captureInputs[rule.Name][strID], input)
 }
 
 func materializeStreamRuleMatches(acc *streamAccumulator, rule *CompiledRule) map[string][]Match {
-	if existing := acc.accumulatedMatches[rule.Name]; existing != nil {
-		for strID, ms := range existing {
-			if rule.IsPrivateString(strID) || len(ms) == 0 {
-				delete(existing, strID)
-			}
-		}
-		if len(existing) == 0 {
-			return nil
-		}
-		return existing
-	}
 	spansByPattern := acc.accumulatedSpans[rule.Name]
 	if len(spansByPattern) == 0 {
 		return nil
@@ -871,12 +822,17 @@ func materializeStreamRuleMatches(acc *streamAccumulator, rule *CompiledRule) ma
 		if rule.IsPrivateString(strID) || len(spans) == 0 {
 			continue
 		}
+		data := acc.matchData[rule.Name][strID]
 		ms := make([]Match, len(spans))
 		for i, sp := range spans {
 			ms[i] = Match{
 				Pattern: strID,
 				Offset:  sp.Offset,
 				Length:  sp.Length,
+			}
+			if data != nil {
+				ms[i].MatchedData = data[i]
+				ms[i].MatchedDataTruncated = len(data[i]) < sp.Length
 			}
 		}
 		out[strID] = ms
