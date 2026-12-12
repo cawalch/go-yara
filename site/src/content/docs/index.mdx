@@ -5,27 +5,23 @@ description: A pure Go YARA implementation for scanning byte slices, readers, an
 
 import release from '../../generated/release.json';
 
-`go-yara` compiles YARA rules and scans byte slices, readers, and files in Go. It runs without CGO or an installed copy of libyara, so you can include the engine in a Go service or build a standalone scanner.
+Compile YARA rules once and scan files, byte slices, streams, or memory blocks. Both the Go library and the command-line scanner run without CGO or libyara.
 
-[Quickstart](/go-yara/quickstart/) · [Browser playground](/go-yara/quickstart/#browser-playground) · [Installation](/go-yara/installation/)
+[Run a rule in your browser](/go-yara/quickstart/#browser-playground) · [Start a Go project](/go-yara/quickstart/#create-a-go-module) · [Download the CLI](/go-yara/installation/#download-the-cli)
 
 <span id="where-it-fits"></span>
 
 ## Library
 
-Compile a rule set once and reuse the program across scans. Host modules expose application data to rules alongside the input bytes.
+Reuse a compiled program across scans. For concurrent scans, give each worker its own scanner. [Choose an input API](/go-yara/scanning/#input-apis) based on how much input you can keep in memory and which bytes your rules need to read.
 
-The engine supports text strings, hex patterns, regular expressions, and the built-in `hash`, `math`, `string`, `time`, and pure-Go `pe` modules (`pe` added in v0.10.0; see [PE module coverage](https://github.com/cawalch/go-yara/blob/main/docs/pe-module.md)). It also provides structured host modules and [optional evidence extraction](/go-yara/scanning/#credential-evidence-and-validation) for credential-scanning workflows.
-
-{release.format >= 22 && <p>Use the built-in <code>pcap</code> module to inspect HTTP/1 transactions, DNS exchanges, and TLS certificate names. The <a href="/go-yara/modules/">modules guide</a> includes rules and captures you can run locally.</p>}
+Rules can match text, hex patterns, and regular expressions. Use built-in modules to inspect PE files or [packet captures](/go-yara/modules/#packet-capture-examples). To query data your application already parsed, [bind a host module](/go-yara/modules/#bind-structured-data).
 
 <span id="check-your-rules-before-migrating"></span>
 
 ## Compatibility
 
-Native `elf`, `cuckoo`, and `dotnet` modules are not bundled, and go-yara has extensions that libyara does not accept. The [compatibility guide](/go-yara/compatibility/) identifies those boundaries. Test your rule corpus and expected matches before replacing another engine.
-
-`ScanReader` uses a bounded sliding input window, while retained occurrences and result data can grow with matches. Block scanning retains supplied blocks. See [input APIs](/go-yara/scanning/#input-apis) for memory use and condition evaluation.
+Before migrating, compile your rules and compare matches on known samples. Check the [compatibility guide](/go-yara/compatibility/) for differences in syntax and module coverage. For example, go-yara has no built-in `elf`, `cuckoo`, or `dotnet` parser.
 
 <span id="find-the-detail-you-need"></span>
 

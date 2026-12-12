@@ -3,7 +3,7 @@ title: Built-in and host modules
 description: Look up go-yara module signatures, understand range arguments and undefined values, and bind typed application data to YARA rules.
 ---
 
-import { Aside, Code } from '@astrojs/starlight/components';
+import { Code } from '@astrojs/starlight/components';
 import PCAPReview from '../../components/PCAPReview.astro';
 import configRule from '../../../../examples/pcap/config-response/config.yar?raw';
 import entityOutput from '../../../../examples/pcap/update-review/entity-output.txt?raw';
@@ -14,7 +14,7 @@ import example from '../../../examples/modules/main.go?raw';
 import release from '../../generated/release.json';
 import ArchitectureDiagram from '../../components/ArchitectureDiagram.astro';
 
-export const pcapReference = `https://github.com/cawalch/go-yara/blob/${release.format >= 22 ? release.version : 'main'}/docs/pcap-module.md`;
+export const pcapReference = `https://github.com/cawalch/go-yara/blob/${release.version}/docs/pcap-module.md`;
 
 Modules make functions and typed data available to rule conditions. Import a built-in module by name, or register a host module when creating the compiler.
 
@@ -24,13 +24,13 @@ Signatures from the release's `hash`, `math`, `string`, and `time` module regist
 
 <ModuleTable />
 
-Starting in v0.10.0, the built-in pure-Go `pe` module adds PE32/PE32+ header, section, RVA/overlay, `declared_extent`/`input_truncated`, `is_dotnet()`, `is_dll()`, `is_32bit()`/`is_64bit()`, full-file checksum, standard import/export and regex query, `imphash()`, resource, `version_info`, Rich header, CodeView `pdb_path`, and Authenticode metadata/offline verification fields without CGO; non-PE rules incur zero PE allocation or parse overhead. See [PE module coverage and limits](https://github.com/cawalch/go-yara/blob/main/docs/pe-module.md) for all signatures, host snapshot rules, and the `pe.number_of_imports > 0` guard recommended with `pe.imphash()`.
+<p>The <a href={`https://github.com/cawalch/go-yara/blob/${release.version}/docs/pe-module.md`}>PE module reference</a> covers headers, sections, imports, exports, resources, and signature data. If a rule uses <code>pe.imphash()</code>, add <code>pe.number_of_imports &gt; 0</code> to exclude files with an empty import list.</p>
 
 ## Packet capture examples
 
-{release.format >= 22
-  ? <p>Import <code>"pcap"</code> to scan HTTP/1 transactions, DNS exchanges and TLS certificate-name evidence in PCAP and PcapNG files. The commands below use the fixtures from the <a href={`https://github.com/cawalch/go-yara/tree/${release.version}/examples/pcap`}>{release.version} source checkout</a>.</p>
-  : <Aside type="caution" title="Source checkout and browser preview"><span id="packet-capture-examples-unreleased">Use a current source checkout for the CLI commands. The PCAP fields in these examples are not available in the stable release.</span></Aside>}
+<span id="packet-capture-examples-unreleased"></span>
+
+<p>Import <code>"pcap"</code> to inspect HTTP/1 transactions, DNS exchanges, and TLS certificate names in PCAP and PcapNG files. Run the commands from the root of the <a href={`https://github.com/cawalch/go-yara/tree/${release.version}/examples/pcap`}>{release.version} source checkout</a> to use the sample captures.</p>
 
 ### Check what an app received over HTTP
 
@@ -41,8 +41,8 @@ An app requests `/config.json`. To find a tampered response, check the request a
 From the go-yara repository root:
 
 <Code code={`fixture=examples/pcap/config-response
-go run ${release.format >= 22 ? './cmd/go-yara' : './cmd'} "$fixture/config.yar" "$fixture/tampered.pcap"
-go run ${release.format >= 22 ? './cmd/go-yara' : './cmd'} "$fixture/config.yar" "$fixture/unrelated.pcap"`} lang="sh" />
+go run ./cmd/go-yara "$fixture/config.yar" "$fixture/tampered.pcap"
+go run ./cmd/go-yara "$fixture/config.yar" "$fixture/unrelated.pcap"`} lang="sh" />
 
 The first command prints `tampered_config_response examples/pcap/config-response/tampered.pcap`. The second prints nothing: `/config.json` returns normal content, and only the response to `/debug` contains the marker. A missing or incomplete response can also produce no match; that does not show that the response was clean.
 
