@@ -13,26 +13,24 @@ import semanticOutput from '../../../examples/semantic/output.txt?raw';
 import ArchitectureDiagram from '../../components/ArchitectureDiagram.astro';
 import Playground from '../../components/Playground.astro';
 
-Compile the rule once, scan a byte slice, and read the matching rule names from the result. This example looks for `hello`, ignoring case.
+The `greeting` rule matches `hello` in any letter case. Try it in the browser or [run it in Go](#create-a-go-module).
 
 ## Browser playground
 
 <Playground />
 
-Select an example for text, hex, occurrence counts, a false condition, or credential evidence. Selection fills the editors; **Compile and scan** starts the local worker. The evidence examples show ready, partial, ambiguous, and truncated captures. Captured values are redacted before leaving the worker; field names, byte spans, and extraction status remain visible. The input editor still contains the original text.
+Select an example, edit the rule or input, then choose **Compile and scan**. The scan runs locally in your browser.
 
-The playground does not validate credentials or contact services. The [credential evidence examples](/go-yara/scanning/#credential-evidence-and-validation) show how a Go application can pass complete findings to a separate validator.
+The [evidence examples](/go-yara/scanning/#credential-evidence-and-validation) show capture status, field names, and byte ranges. The worker redacts captured values, but the original input remains visible in the editor. Use sample data. The playground never sends credentials to a service for validation.
 
 ## Create a Go module
 
-With Go installed, create an empty directory and add go-yara:
+<p>Use Go {release.goVersion} or later. Create a module in a new directory and add the compiler package.</p>
 
 <Code code={`mkdir yara-example
 cd yara-example
 go mod init example.com/yara-example
 go get github.com/cawalch/go-yara/compiler@${release.version}`} lang="sh" />
-
-See [installation](/go-yara/installation/) for the required Go version and CLI downloads.
 
 ## Compile and scan
 
@@ -40,13 +38,13 @@ Save this as `main.go`:
 
 <Code code={example} lang="go" title="main.go" />
 
-Run it:
+Run the program from the module directory.
 
 ```sh
 go run .
 ```
 
-The output is:
+The program prints the name of the matching rule.
 
 ```text
 greeting

@@ -7,7 +7,6 @@ import { Code } from '@astrojs/starlight/components';
 import example from '../../../examples/cli.sh?raw';
 import directoryExample from '../../../examples/cli-directory.sh?raw';
 import help from '../../generated/cli.txt?raw';
-import release from '../../generated/release.json';
 
 The `go-yara` command compiles rules and scans files. Put the rules file first, followed by options and the target path. Binaries and build instructions are on the [installation page](/go-yara/installation/).
 
@@ -27,11 +26,15 @@ To compile without scanning a target:
 go-yara greeting.yar --mode=compile
 ```
 
-Use `--mode=lex` to inspect tokens or `--mode=parse` to inspect the parsed rule structure. For scan output, `-s` includes matching strings, `-g` includes tags, and `-m` includes metadata. `--json` produces structured records suitable for downstream tools. Place options before a positional target.
+| Task | Options |
+| --- | --- |
+| Inspect tokens or the parse tree | `--mode=lex` or `--mode=parse` |
+| Check libyara compatibility at compile time | `--strict-libyara` |
+| Include strings, tags, or metadata | `-s`, `-g`, or `-m` |
+| Filter by rule name or tag | `-i` or `-t` |
+| Scan subdirectories with two workers | `-r -p 2` |
 
-{release.format >= 22 && <p>Compilation warnings go to stderr during compilation and scanning. Use <code>-w</code> or <code>--no-warnings</code> to suppress them. Add <code>--strict-libyara</code> to apply the compiler’s libyara compatibility checks.</p>}
-
-For a directory, use `-r` to recurse and `-p` to choose the worker count. Use `-i` to filter by rule name or `-t` to filter by tag.
+Compilation warnings go to stderr. Use `-w` or `--no-warnings` to suppress them.
 
 ## Scan a directory and consume JSON
 
@@ -39,25 +42,27 @@ This example creates two sample files, including one in a nested directory. `-r`
 
 <Code code={directoryExample} lang="sh" title="Recursive scan with metadata" />
 
-In this normal scan mode, `--json` writes one JSON object per matching rule and target, each on its own line. The example produces two records named `document`, tagged `inventory`, with `meta.category` equal to `example`. Parse the output line by line rather than as a JSON array. Matched byte data can be included in JSON output; handle it according to the sensitivity of the scanned files.
+Read `--json` output one line at a time. Each matching rule produces one object per target. This example prints two `document` records with the tag `inventory` and `meta.category` set to `example`. Treat matched bytes in JSON as sensitive as the original files.
 
 ## Exit status and errors
 
-A successful normal scan returns status `0` whether or not a rule matches. With `--json`, a file with no matching rules produces no records. Operational errors return status `1` and a diagnostic on stderr. Check the exit status before interpreting empty output as no matches; this CLI does not use grep-style exit status to distinguish matches from non-matches.
+Check the exit status before using the output. Directory scans print in path order, so earlier results may already be on stdout when a later file fails.
 
-{release.format >= 22
-  ? <p>The directory scanner prints results in path order as workers finish scanning. If reading or scanning a target fails, the command exits with status <code>1</code>. Output for earlier targets can already be on stdout.</p>
-  : <p>The directory scanner gathers results before printing them. If a target fails to read or scan, the command returns an error. Output can be incomplete.</p>}
+| Outcome | Exit status | Output with `--json` |
+| --- | --- | --- |
+| Matches | `0` | One line per matching rule and target |
+| No matches | `0` | No records |
+| Error | `1` | Results may be incomplete. Check stderr for the diagnostic. |
 
-Use `--json -c` when you need a count record for each successfully scanned target, including zero.
+Use `--json -c` for one count per successfully scanned target, including zero.
 
 ## Large files and streaming
 
-{release.format >= 22
-  ? <p>Use <code>--literal-occurrences</code> to report literal text matches and their offsets. It skips rule conditions, regex patterns and hex patterns. The CLI still accepts <code>--streaming</code> as a deprecated alias.</p>
-  : <p><code>--streaming</code> reports literal text matches and their offsets. It skips rule conditions, regex patterns and hex patterns.</p>}
+Use `--literal-occurrences` for raw text matches and offsets. It skips conditions, regexes, and hex patterns. The older `--streaming` flag is a deprecated alias.
 
-<Code code={`go-yara greeting.yar ${release.format >= 22 ? '--literal-occurrences' : '--streaming'} --chunk-size 1024 sample.txt`} lang="sh" />
+```sh
+go-yara greeting.yar --literal-occurrences --chunk-size 1024 sample.txt
+```
 
 The report includes the literal occurrence at offset `0`. `--chunk-size` controls how many bytes the scanner reads at a time. To evaluate complete rules on the file, use the normal scan command at the top of this page.
 

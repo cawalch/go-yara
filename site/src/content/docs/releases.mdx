@@ -12,81 +12,53 @@ import ArchitectureDiagram from '../../components/ArchitectureDiagram.astro';
 
 ## Upgrade to v0.12.0
 
-{release.format < 22 && <p><strong>Planned for v0.12.0.</strong> The installation commands and playground use the published {release.version} release.</p>}
+**Recompile rules from source before switching traffic to v0.12.0.** Loading an older cache preserves the old behavior of `#a in (min..max)`, even when the new reader accepts the file.
 
-v0.12.0 writes compiled artifacts in **format 22** and reads formats **4–22**. A v0.11.1 reader rejects format 22. Keep your format-20 artifacts in a separate cache so v0.11.1 instances can still load them during a rolling upgrade or rollback.
-
-`#a in (min..max)` now returns the number of `$a` occurrences whose start offsets fall within the inclusive range. A loaded v0.11.1 artifact still checks whether the total occurrence count falls within those bounds. Recompile cached rules from source with v0.12.0 to use the corrected behavior. Verify the results with samples that have occurrences inside and outside the range.
-
-## Changes in v0.11.1
-
-v0.11.1 eliminates candidate-slice growth (`#618`), rejects non-empty `fullword` regex candidates before VM execution (`#619`), deduplicates shared hex atoms (`#620`), and adds atom-adjacent / 1-byte fanout discrimination (`#622`), raising 256 MB dense-root throughput from `28 → 144–145 MB/s` (`-83%` peak RSS) and 100 MB Bitcoin/JWT regex throughput from `41–42 → 107–113 MB/s` (see [v0.11.1 performance changes](/go-yara/performance/#v0111-performance-changes)). Compiled artifact **format 20** and the **Go 1.27.0** minimum toolchain requirement are unchanged.
-
-## Changes in v0.11.0
-
-v0.11.0 exposes `pe.overlay.data_offset`, `pe.overlay.data_size`, and `pe.overlay.certificate_size` ([#595](https://github.com/cawalch/go-yara/pull/595)), updates `go-pe` to `v0.1.0` ([#574](https://github.com/cawalch/go-yara/pull/574)), and ships major compilation, deserialization, Aho–Corasick/Teddy, regex, hex, and PE performance improvements (see [v0.11.0 performance changes](/go-yara/performance/#v0110-performance-changes)). Compiled artifact **format 20** and the **Go 1.27.0** minimum toolchain requirement are unchanged from `v0.10.0`.
-
-## Changes in v0.10.1
-
-v0.10.1 fixes `v0.10.0` high-EPS compact-prefilter, `ruleResultsDense` clear, and hot-path `defer` regressions on mixed literal/regex/hex corpora (see [v0.10.1 performance changes](/go-yara/performance/#v0101-performance-changes)), adds zero-allocation contracts and a CI `benchstat` regression gate (`scripts/perf_gate.sh`) ([#536](https://github.com/cawalch/go-yara/pull/536)), and updates the module catalog generator probe for built-in functions ([#534](https://github.com/cawalch/go-yara/pull/534)). Compiled artifact **format 20** and the **Go 1.27.0** minimum toolchain requirement are unchanged from `v0.10.0`.
-
-## Upgrade to v0.10.0
-
-{release.format < 20 && <p><strong>Not yet released.</strong> These notes describe the planned v0.10.0 release. The installation commands and playground still use the published {release.version} release.</p>}
-
-v0.10.0 raises the minimum toolchain requirement to **Go 1.27.0**, adds a pure-Go `pe` module backed by `go-pe`, introduces borrowed evidence (`WithBorrowedEvidence`) and reflection-free streaming JSON encoders, adds `WithStrictLibyaraCompatibility(true)` and `of`/`for` expression quantifiers, makes `MarshalBinary` / `WriteTo` byte-deterministic, and adds compiled-artifact validation (`ErrCorruptProgram`) alongside prefilter and verification hotpath optimizations.
-
-New compiled artifacts use **format 20** (adding `ModuleRegex` / `OpPushRegex` in format 19 and deterministic sorted map encodings in format 20). The reader accepts formats **4–20**, while `v0.9.0` writes format **18** and cannot read format **20** artifacts. Recompile rules from source to gain deterministic serialization digests and artifact integrity checks, and keep separate caches during rollout and rollback.
-
-Native `elf`, `cuckoo`, and `dotnet` modules and general cyclic combined-NFA execution remain outside this release. Rules matching `pe.imphash()` should guard with `pe.number_of_imports > 0` when import-less binaries must not match on `md5("")`. See the [v0.10.0 performance notes](/go-yara/performance/#v0100-performance-changes) for scope and tradeoffs.
-
-## Changes in v0.9.0
-
-v0.9.0 focuses on regex occurrence correctness, streaming boundaries and read errors, lower evidence allocation, and faster compilation. Regex fixes cover greedy/lazy repetition, alternatives, anchors, wide/fullword matching, and verification bounds. Compare counts, offsets, lengths, and final rule outcomes when upgrading; a boolean-only check can miss a changed occurrence.
-
-v0.9.0 compiled artifacts use format **18**, compared with format **7** in v0.8.2; legacy unbounded regex artifacts without a finite verification horizon need recompilation or an explicit `WithMaxMatchSpan` for reader scans. Prebuilt CLI binaries use the default build; optional SIMD acceleration uses `GOEXPERIMENT=simd`. See the [v0.9.0 performance changes](/go-yara/performance/#v090-performance-changes) for eligibility limits.
-
-## Changes in v0.8.2
-
-v0.8.2 upgrades `ScanReader` and `ScanReaderWithContext` to evaluate full rule conditions using a bounded sliding input window ($C + W$), replacing `io.ReadAll` on large streams ([#352](https://github.com/cawalch/go-yara/issues/352)). It introduces `MatchesReader` for early-exit boolean matching. Retained occurrences, result data, and evidence can grow with matches.
-
-## Changes in v0.8.1
-
-v0.8.1 fills the scan phase timers and dispatches per-pattern profiles. Completion hooks now see final telemetry, and detailed, boolean, rule-list, and block scans use consistent accounting. `PatternProfile.CandidateHitsKnown` distinguishes unavailable candidate counts from zero hits. If you export these fields, review the [metric definitions](/go-yara/performance/#hooks-and-scan-metrics): loop steps count per-rule iterations, and candidate counts describe logical rule contexts rather than physical verifier calls.
-
-The Go requirement and serialized program format are unchanged from v0.8.0.
+1. Keep the format-20 cache for v0.11.1 instances and rollbacks. Write new artifacts to a separate location. Older instances cannot read format 22.
+2. Rebuild with v0.12.0. The expression `#a in (min..max)` now counts occurrences that start within the inclusive range. Previously it tested whether the total count fell within the range.
+3. Compare matches on samples with occurrences inside and outside the range. Also check [case-insensitive string comparisons](/go-yara/compatibility/#numeric-and-string-behavior) if your rules compare string literals.
 
 ## Upgrade the library
 
-In your application's Go module:
+Run these commands in your application's Go module.
 
 <Code code={`go get github.com/cawalch/go-yara/compiler@${release.version}
 go test ./...`} lang="sh" />
 
-Run your rule corpus against known positive and negative samples as well as your Go tests. Review [compatibility differences](/go-yara/compatibility/) if you depend on native module behavior or move rules between engines.
-
-<p>The <a href={`https://github.com/cawalch/go-yara/blob/${release.version}/CHANGELOG.md`}>changelog at this release</a> records behavior changes. Prebuilt binaries are listed on the <a href="/go-yara/installation/#download-the-cli">installation page</a>.</p>
+Test your rules against known positive and negative samples. Compare counts, offsets, and lengths when your application uses individual matches. To upgrade the command-line scanner, [download a binary](/go-yara/installation/#download-the-cli).
 
 ## Compiled rule caches
 
-<p>New serialized programs use format {release.format}. This release reads formats {release.readableFormats.join(', ')}. A binary whose reader does not support format {release.format} cannot load new artifacts. Rebuild caches from rule source when the consuming binary cannot read their format.</p>
+<p>This release writes format <strong>{release.format}</strong> and reads formats {release.readableFormats.every((n, i) => n === release.readableFormats[0] + i) ? `${release.readableFormats[0]}–${release.readableFormats.at(-1)}` : release.readableFormats.join(', ')}. Only load trusted go-yara artifacts. Keep the rule source and library version alongside each cache so you can rebuild it.</p>
 
-Keep the library version with a stored cache and retain the original rule source. When rolling out multiple versions of a service, avoid overwriting a shared cache with an artifact that older instances cannot read.
-
-This example compiles a rule, serializes it, reloads it, and prints `true` after scanning:
+The example saves a compiled program, loads it, and prints `true` after scanning.
 
 <Code code={example} lang="go" title="Serialize and restore a program" />
 
 <ArchitectureDiagram kind="serialization" />
 
-Pass compatible custom module handlers to `UnmarshalCompiledProgram(blob, modules...)` when loading; missing or incompatible function signatures cause a load error. Bind external values and host data on the restored scanner. The [custom-module example](/go-yara/modules/#custom-functions-and-caching) exercises this sequence, including the missing-handler failure.
+The cache preserves structured schemas. When loading a program, pass matching custom functions to `UnmarshalCompiledProgram(blob, modules...)`. A missing handler or incompatible signature causes a [load error](/go-yara/modules/#custom-functions-and-caching). Reapply scanner options and bind external values and host data before scanning.
 
-Structured schemas are preserved, but callbacks, external values, scanner options, host data, and previous scan results are not an application-state snapshot. Keep the original rule source and runtime configuration alongside your cache policy. A compiled artifact is specific to go-yara; it is not a libyara compiled-rule file.
+## Earlier releases
+
+<span id="changes-in-v0111"></span>
+<span id="changes-in-v0110"></span>
+<span id="changes-in-v0101"></span>
+<span id="upgrade-to-v0100"></span>
+<span id="changes-in-v090"></span>
+<span id="changes-in-v082"></span>
+<span id="changes-in-v081"></span>
+
+| Version | Cache format written | Upgrade considerations |
+| --- | --- | --- |
+| v0.10.0 through v0.11.1 | 20 | Go 1.27.0 became the minimum in v0.10.0. Recompile older rules for deterministic serialization and integrity checks. |
+| v0.9.0 | 18 | For older unbounded regexes, check the [reader verification limits](/go-yara/scanning/#reader-verification-boundaries). |
+| v0.8.2 | 7 | Reader scans began evaluating full conditions with a sliding input window. |
+
+<p>See the <a href={`https://github.com/cawalch/go-yara/blob/${release.version}/CHANGELOG.md`}>changelog</a> for individual fixes and performance measurements.</p>
 
 <span id="how-the-docs-track-releases"></span>
 
 ## Documentation versions
 
-The site rebuilds when a release is published or `main` changes. Version details, module signatures, the serialized format number, and CLI help come from the latest stable release. The displayed Go and CLI examples run against that release and the current source tree before deployment.
-
-Behavioral explanations still need review when code changes. Deployment waits for a recorded prose review of each release. The repository's [documentation maintenance guide](https://github.com/cawalch/go-yara/blob/main/site/README.md) maps code changes to pages, and its [writing guide](https://github.com/cawalch/go-yara/blob/main/site/WRITING.md) records the editorial standard.
+The site uses the latest stable release for module signatures, CLI help, and the playground. The [site checks](https://github.com/cawalch/go-yara/blob/main/site/README.md) run the examples against both that release and the current source tree.

@@ -11,7 +11,7 @@ import ArchitectureDiagram from '../../components/ArchitectureDiagram.astro';
 
 export const source = (path) => `https://github.com/cawalch/go-yara/blob/${release.version}/${path}`;
 
-Scanning has three main costs: locating candidate patterns, verifying occurrences, and evaluating rule conditions. Result collection and file I/O add work around those stages. Which cost dominates depends on the rules and input; a large literal rule set behaves differently from a regex with frequent false candidates or a condition that hashes the whole file.
+A scan finds candidate matches, verifies each candidate, and evaluates rule conditions. A common regex prefix can make verification expensive even when no rule matches. A condition that hashes the entire file can dominate a scan with few candidates. Use [scan metrics](#hooks-and-scan-metrics) to identify which stage takes the most time.
 
 ## Scan pipeline
 
@@ -55,47 +55,6 @@ The optional Go 1.27 SIMD build accelerates candidate filtering and byte operati
 These limits apply to an individual automaton, not the total number of rules. Ineligible automata use the regular search path. The ARM64 filter follows the Teddy family of SIMD filtering techniques. Hyperscan author Geoff Langdale's [notes on Teddy and Harry](https://branchfree.org/2024/06/29/hyperscan-papers-harry-and-teddy-simd-literal-matchers/) link the dedicated papers; the [Hyperscan paper](#references) describes the broader architecture. go-yara does not embed Hyperscan or implement its full regex decomposition system.
 
 See the <a href={source('compiler/teddy_simd_arm64.go')}>ARM64 filter</a>, <a href={source('compiler/teddy_simd_amd64.go')}>amd64 filter</a>, and [SIMD build instructions](/go-yara/installation/#optional-simd-build). Compare scalar and SIMD builds on the same CPU with the same rules.
-
-<span id="v0111-performance-changes"></span>
-
-## v0.11.1 performance changes
-
-- **Dense-root & heavy-regex prefiltering (`#618`–`#622`):** Stream sorted step-1 prefilter candidate ranges in $O(1)$ memory (`#618`), reject non-empty `fullword` regex candidates before Thompson VM execution (`#619`), deduplicate identical `StringKindHex` atoms in `sharedAutomaton` with fanout (`#620`), and pre-filter hex candidates using atom-adjacent definite bytes, `Tokens[0]`, and `hexFanoutDiscriminator` (`#622`).
-- **Measured `v0.11.0` → `v0.11.1` CLI results (`Apple M3 Max`, `-p 4`):** 256 MB dense-root (`2,000` overlapping rules) improved from `28 MB/s` (`1.82 GiB` RSS) to `144–145 MB/s` (`305–307 MiB` RSS); 100 MB heavy regex (`btc_addr` + `jwt_like`) improved from `41–42 MB/s` to `107–113 MB/s`.
-
-<span id="v0110-performance-changes"></span>
-
-## v0.11.0 performance changes
-
-- **Compilation, automaton, and serialization (`#546`–`#614`):** Deferred per-rule Aho–Corasick construction (`CompileRule` / `UnmarshalCompiledProgram`), sparse trie construction with byte-class compressed tables (`#604`), cross-rule regex/hex pattern caching (`#608`), `semantic` rule-scope/symbol-slab reuse (`#613`), `regex.Parser` reuse (`#614`), and zero-copy `MarshalBinary`/`UnmarshalCompiledProgram` slice handling (`#612`).
-- **Scanning, regex, hex, and PE:** Deduplicated Teddy prefix covers (up to 256 3-byte corpus groups) and 8-byte unrolled sparse scalar roots (`#611`), standalone `$id` condition lowering (`#607`), streaming buffer reuse (`#606`), `regex.VMBatch` reuse and lazy PE import/export indexing (`#610`), and direct single-jump hex scanning (`#609`).
-- **Measured `v0.10.1` → `v0.11.0` results (`Apple M3 Max`, `benchstat` `n=6`, `p=0.002`):** `LargeCorpusCompile/rules=2000` improved by `-72.2%` time (`143.64 → 39.92 ms`) and `-88.9%` memory (`390.16 → 43.48 MiB`); `LargeCorpusSerialization/Marshal/rules=2000` improved by `-15.7%` time and `-62.5%` allocs; `LargeCorpusSerialization/Unmarshal/rules=2000` improved by `-81.0%` time (`125.06 → 23.74 ms`) and `-91.7%` memory (`536.88 → 44.40 MiB`); 19-benchmark High-EPS scan geomean improved by `-15.4%` latency (`+18.2%` throughput), with dense/near-miss cases improving by `26.6%`–`43.9%`.
-
-<span id="v0101-performance-changes"></span>
-
-## v0.10.1 performance changes
-
-- **Compact prefilter fanout gating and hot-path cleanup:** Non-fanout compact prefilters no longer pay a second full-automaton scan on `>=256 B` inputs (preserving Teddy SIMD rejection under `GOEXPERIMENT=simd`), `ruleResultsDense` clears track dirty evaluations via `clearRuleResultsIfDirty()`, `fastSeen` and prefilter hook timing skip unnecessary work, 256-byte inputs bypass redundant `rootIsDense`/`rootCandidateCursor` probes in `search16`/`search32`, and hook `defer` wrappers move out of `MatchesWithContext`, `compactPrefilterRejects`, and `preparePatternScan` ([#536](https://github.com/cawalch/go-yara/pull/536)).
-- **Measured CI scalar results (`Intel(R) Xeon(R) 6975P-C` vs. pre-fix `main`):** `HighEPSSelectivity/mixed` improves by 62.6%–80.4% (`clean` 574.1 → 182.9 ns, `sparse` 588.8 → 191.4 ns, `dense` 2,329 → 870.8 ns, `near_miss` 1,833.5 → 359.2 ns), `HighEPSParallel10K/mixed/sparse` improves by 51.7% (173.7 → 83.96 ns), and the 27-benchmark gate scalar geomean improves by 45.5%, guarded going forward by `TestHighEPSZeroAllocationContracts` and `scripts/perf_gate.sh` ([#536](https://github.com/cawalch/go-yara/pull/536)).
-
-<span id="v0100-performance-changes"></span>
-
-## v0.10.0 performance changes
-
-{release.format < 20 && <p><strong>Release preparation:</strong> the following optimizations are on main for v0.10.0 and are not included in the documented {release.version} release.</p>}
-
-- **Unused module setup:** The compiler caches the immutable built-in registry, semantic signatures, schemas, and function-ID bindings, and serializes only module functions referenced by each rule ([#482](https://github.com/cawalch/go-yara/pull/482)). Text-only compilation drops from 88.47 KiB / 507 allocations to 62.57 KiB / 195 allocations on Go 1.26.9 and 1.27.3, and non-PE scans keep zero PE parser or heap overhead.
-- **Entropy-weighted atom selection and two-tier prefilter gating:** Prefix selection weights Shannon entropy, character-class diversity, and corpus-wide inverse document frequency, and large non-text corpora with complete shared prefilters evaluate root transitions directly before resetting pattern state ([#450](https://github.com/cawalch/go-yara/pull/450)). In that 10,000-rule synthetic benchmark suite, saturated-atom rejection improves from 121.9 µs to 393 ns, match scans from 114.7 µs to 678 ns, and clean log prefilter rejection from 181.4 ns to 46.8 ns.
-- **Borrowed evidence and streaming JSON:** `WithBorrowedEvidence(true)` aliases `Capture.Data` into input slices and reuses pooled evidence containers, cutting the match-heavy evidence benchmark from 1,053 to 20 allocations/op; `AppendEvidenceJSON` and `WriteEvidenceJSON` encode findings without reflection ([#449](https://github.com/cawalch/go-yara/pull/449)).
-- **Verification, jump-scan, and serialization hotpaths:** Unreachable hex jumps skip the fallback full-buffer scan, verification reuses pooled size-classed `MatchContext` buffers, and deterministic `MarshalBinary` encoding eliminates intermediate sort/map regressions ([#531](https://github.com/cawalch/go-yara/pull/531)).
-
-Measure these changes on your own rule corpus and input distribution; synthetic microbenchmarks do not establish uniform whole-corpus gains.
-
-<span id="v090-performance-changes"></span>
-
-## v0.9.0 performance changes
-
-v0.9.0 introduced entropy-aware regex prefix/atom selection, bounded-class direct byte counting, experimental `GOEXPERIMENT=simd` prefiltering/bounded-class kernels, bounded edit-distance identifier suggestions (`3.87×` AMD64 / `5.20×` ARM64 resilient loading), and chunked evidence storage (`2,075 → 1,053` allocations/scan). See the [v0.9.0 changelog](https://github.com/cawalch/go-yara/blob/main/CHANGELOG.md#v090---2026-11-11) for full scope and caveats.
 
 ## Condition evaluation
 
@@ -153,21 +112,19 @@ go test ./compiler -run '^$' \
   -benchmem -count=5
 ```
 
-The [v0.8.0 release notes](https://github.com/cawalch/go-yara/blob/v0.8.0/CHANGELOG.md) record these development measurements on an Apple M3 Max:
+The <a href={source('compiler/condition_assertions_test.go')}>condition benchmarks</a> and <a href={source('compiler/modules_expanded_test.go')}>module benchmarks</a> define the inputs and scanner options for each comparison.
 
-| Workload | Baseline | Optimized | Scope |
-| --- | --- | --- | --- |
-| Condition dispatch | 172.3 ns | 68.7 ns | Median of three paired runs, assertions disabled versus enabled. |
-| Passing scan of 200 assertion-heavy rules | 86.8 µs | 62.4 µs | Median of three paired runs; result details omitted. |
-| 100 rules repeating SHA-256 and entropy over 10 MiB | About 654 ms, 401 allocations | About 6.7 ms, 5 allocations | Cache disabled versus enabled; repeated identical calls. |
+- Measure compilation separately from repeated scans. For concurrent scans, keep the worker count fixed and use one scanner per worker.
+- Include clean files, frequent matches, repetitive input, and a sample of your own workload. Check that both builds return the same results.
+- Record the commit, toolchain, CPU, build flags, rule set, and input sizes. Compare time and allocations per scan. Include file I/O when measuring application latency.
 
-These measurements isolate changes within go-yara. They do not compare it with another engine. The release notes do not preserve a complete benchmark environment or raw sample set, so rerun the benchmarks for a current deployment decision. The benchmark sources specify the rules, inputs, and options: <a href={source('compiler/condition_assertions_test.go')}>condition benchmarks</a> and <a href={source('compiler/modules_expanded_test.go')}>module-range benchmark</a>.
+<span id="v0111-performance-changes"></span>
+<span id="v0110-performance-changes"></span>
+<span id="v0101-performance-changes"></span>
+<span id="v0100-performance-changes"></span>
+<span id="v090-performance-changes"></span>
 
-Record the commit, Go version, build flags, CPU, rule set, and input sizes with each result. Keep those fixed when comparing changes. Report time per operation, bytes per second where meaningful, bytes allocated, and allocations per operation.
-
-Include small and large inputs, expected matches, clean rejects, repetitive bytes, and your real rule corpus. Measure cold compilation separately from steady-state scanning. For concurrent workloads, keep the worker count fixed and use a scanner per worker.
-
-The optional [SIMD build](/go-yara/installation/#optional-simd-build) changes some matching paths. Compare it with the scalar build on the same machine. Measure application latency separately to account for file I/O and other processing outside the scanner.
+<p>For measurements from earlier releases, see the <a href={source('CHANGELOG.md')}>changelog</a>. Those figures describe the hardware and workloads used for each release.</p>
 
 ## Hooks and scan metrics
 
@@ -192,11 +149,11 @@ The input contains two occurrences of `marker`, but `TotalMatches` increases by 
 
 | Measurement | Interpretation and limits |
 | --- | --- |
-| `TotalScans`, `BytesScanned` | Calls and supplied bytes recorded after preflight. Rejected bindings and already-cancelled contexts do not advance these counters. {release.format >= 22 && 'Reader scans count primary chunk bytes and exclude overlap and lookahead.'} |
+| `TotalScans`, `BytesScanned` | Calls and supplied bytes recorded after preflight. Rejected bindings and already-cancelled contexts do not advance these counters. Reader scans count primary chunk bytes and exclude overlap and lookahead. |
 | `TotalMatches` | Returned public rules accumulated across scans. Boolean `Matches` contributes one for true and zero for false. String occurrences are counted separately. |
 | `PrefilterRejects`, `RulesPruned`, `RulesEvaluated` | Work recorded by the prefilter and evaluation paths. Required-string rejection can count as an evaluated rule. |
 | `CandidateHits`, `VerifiedMatches`, `FalseCandidateHits` | Logical candidate hits and retained occurrences in evaluated rule contexts. False candidates sum `max(candidates - occurrences, 0)` where candidate counts are available; this is not a verifier failure rate. |
-| `TotalScanDurationNs` | Active scan time, including started attempts that fail. {release.format >= 22 ? 'Includes reader I/O. Excludes regular-file setup and caller idle time between block operations.' : 'Excludes reader/file I/O and caller idle time between block operations.'} Failed attempts add no successful matches. |
+| `TotalScanDurationNs` | Active scan time, including started attempts that fail. Includes reader I/O. Excludes regular-file setup and caller idle time between block operations. Failed attempts add no successful matches. |
 | `PrefilterDurationNs` | Compact/word routing and mandatory header/assertion checks. |
 | `PatternSearchNs` | Shared candidate generation, verification, and match-context reconstruction. |
 | `ConditionEvalNs` | Interpreter setup, module calls, and normal or speculative condition evaluation. |
@@ -206,7 +163,7 @@ Phase durations are exclusive: speculative condition evaluation pauses the patte
 
 `OnPrefilter` reports decisions and their durations for the stages that execute. `OnPatternProfile` runs once for each live pattern in a completed rule match context, before the rule condition. It does not expose captured input bytes. Skipped rules, optimized-away patterns, and failed contexts have no pattern event; result materialization does not emit it again.
 
-{release.format >= 22 && <p>Reader scans emit pattern profiles per window. During final condition evaluation, <code>OnPrefilter</code> can report header checks and <code>OnRuleEvaluated</code> reports the rule profiles. <code>MatchesReader</code> passes a nil result to the completion hook and contributes one match on a true return.</p>}
+Reader scans emit pattern profiles per window. During final condition evaluation, `OnPrefilter` can report header checks and `OnRuleEvaluated` reports the rule profiles. `MatchesReader` passes a nil result to the completion hook and contributes one match on a true return.
 
 A pattern's `CandidateHitsKnown` flag distinguishes an available candidate stream from a fallback regex/hex search that exposes no comparable count. `VerifiedMatches` is the retained occurrence count; boolean and fast scans can stop collecting early. `Selectivity` is the occurrence-to-candidate ratio when the count is known and nonzero, and zero otherwise. It is not a bounded probability. Shared cached searches contribute to each consuming rule's profile, so their candidate counts do not measure physical verifier invocations.
 
@@ -220,17 +177,17 @@ Use profiling to locate expensive rules, then measure throughput with the intend
 
 ## Input memory use
 
-{release.format >= 22 ? <p>On Unix, <code>ScanFile</code> and <code>ScanFileWithContext</code> try a read-only mapping for regular files of at least 128 KiB unless <code>WithBorrowedEvidence(true)</code> is enabled. Smaller regular files, mapping failures, borrowed evidence, and non-Unix platforms use a whole-file buffer. Both methods stream non-regular files. See <a href={source('compiler/scanner_api.go')}>file scanning</a> and the <a href={source('internal/filemap/map_unix.go')}>Unix mapping implementation</a>.</p> : <p>On Unix platforms, <code>ScanFile</code> attempts a read-only memory mapping for regular files of at least 128 KiB. Smaller files, mapping failures, and non-Unix platforms use file reads. See <a href={source('compiler/scanner_api.go')}>file scanning</a> and the <a href={source('utils/fs/mmap.go')}>mapping wrapper</a>.</p>}
+<p>On Unix, <code>ScanFile</code> and <code>ScanFileWithContext</code> try a read-only mapping for regular files of at least 128 KiB unless <code>WithBorrowedEvidence(true)</code> is enabled. Smaller regular files, mapping failures, borrowed evidence, and non-Unix platforms use a whole-file buffer. Both methods stream non-regular files. See <a href={source('compiler/scanner_api.go')}>file scanning</a> and the <a href={source('internal/filemap/map_unix.go')}>Unix mapping implementation</a>.</p>
 
 Mapping avoids an explicit whole-file heap copy on the supported path, but still incurs page faults, page-cache residency, and I/O. Go heap allocation statistics do not account for all of those costs.
 
-`ScanReader` uses a bounded sliding input window ($C+W$), while block scanning retains blocks for later condition evaluation. Accumulated occurrences, returned bytes, and evidence have separate memory costs that can grow with matches. Account for input storage as well as scanner allocations. The CLI's literal streaming mode changes semantics; use it only when text-pattern occurrences are the output you need.
+Reader scans keep a sliding window of input bytes. Block scans retain the supplied blocks. In either case, storing occurrences, matched bytes, or evidence can increase memory use as matches accumulate. See [input APIs](/go-yara/scanning/#input-apis) for the limits of each method.
 
 ## Engine comparisons
 
-The [comparison with libyara and YARA-X](/go-yara/compatibility/#engine-comparison) covers execution models, Go integration, and module coverage. Aho–Corasick searching and atom-based filtering are shared techniques; their presence alone does not predict which engine will be faster on a particular corpus.
+Before [comparing engines](/go-yara/compatibility/#engine-comparison), check that each one accepts the same rules and returns the expected matches and offsets. Report rejected rules and timeouts alongside timings.
 
-A cross-engine benchmark needs the same accepted rules, input bytes, requested match details, worker count, timeout policy, and file-cache conditions. Check matched rules and required occurrences first. Record rejected rules and timeouts alongside timings, and separate compilation from repeated scanning. The measurements above do not establish a cross-engine ranking.
+Use identical input bytes, match details, worker counts, timeouts, and file-cache conditions. Measure compilation and repeated scanning separately.
 
 ## References
 

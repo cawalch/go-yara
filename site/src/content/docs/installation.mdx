@@ -40,18 +40,18 @@ Run `go-yara --help` to confirm the executable is available, then [scan a file](
 
 ## Build from source
 
-{release.format >= 22 && <>
-<p>With Go installed, install the scanner directly from the release tag.</p>
-<Code code={`go install github.com/cawalch/go-yara/cmd/go-yara@${release.version}`} lang="sh" />
-<p>Go writes the executable to <code>GOBIN</code>, or to <code>bin</code> under <code>GOPATH</code> by default. Add that directory to your <code>PATH</code> to run <code>go-yara</code>.</p>
-</>}
+Install the CLI directly from the release tag with Go.
 
-With Git and a supported Go toolchain installed:
+<Code code={`go install github.com/cawalch/go-yara/cmd/go-yara@${release.version}`} lang="sh" />
+
+Add `GOBIN` to your `PATH`. If `GOBIN` is unset, Go installs the binary in the `bin` directory under `GOPATH`.
+
+To modify the source or try a different build configuration, clone the repository and check out the release tag.
 
 <Code code={`git clone https://github.com/cawalch/go-yara.git
 cd go-yara
 git checkout ${release.version}
-go build -o go-yara ${release.format >= 22 ? './cmd/go-yara' : './cmd'}
+go build -o go-yara ./cmd/go-yara
 ./go-yara --help`} lang="sh" />
 
 Building with `-o go-yara` gives the executable the name used throughout these docs. On Windows, use `-o go-yara.exe`.
@@ -60,18 +60,28 @@ Building with `-o go-yara` gives the executable the name used throughout these d
 
 With Go 1.27 or later, the experimental SIMD build can accelerate parts of literal matching and case folding:
 
-<Code code={`GOEXPERIMENT=simd go build -o go-yara ${release.format >= 22 ? './cmd/go-yara' : './cmd'}`} lang="sh" />
+<Code code={`GOEXPERIMENT=simd go build -o go-yara ./cmd/go-yara`} lang="sh" />
 
 Scalar paths remain available on unsupported platforms and when SIMD is disabled with `GODEBUG=simd=0`. Measure your rule set and inputs before choosing a build; [performance guidance](/go-yara/performance/) explains what to compare.
 
 ## Browser and embedded runtimes
 
-The [browser playground](/go-yara/quickstart/#browser-playground) runs the documented release locally in a Web Worker. It downloads its runtime when you start a scan. Rules and input bytes stay in the browser. The build checks the playground in Chromium, Firefox, and WebKit before publication.
+The [browser playground](/go-yara/quickstart/#browser-playground) runs the documented release locally in a Web Worker. It downloads its runtime when you start a scan. Rules and input bytes stay in the browser.
 
 <ArchitectureDiagram kind="browser" />
 
-The browser build contains the Go runtime and go-yara's compiler and scanner. A rule still compiles to go-yara bytecode inside that engine; it is not compiled into a separate Wasm module. Input bytes are copied into Go memory. The playground accepts 16 KiB of rule source and 1 MiB of input, with a three-second operation deadline and a hard 128 MiB Wasm linear-memory ceiling. Browser overhead is additional.
+The browser runs the Go compiler and scanner in WebAssembly. The scanner copies input into Go memory and evaluates each rule as go-yara bytecode.
 
-Go's [browser Wasm support](https://go.dev/wiki/WebAssembly) needs a matching `wasm_exec.js`. A [WASI reactor](https://go.dev/blog/wasmexport) instead needs a host that supplies WASI imports and initializes the module before calling its exports. A Go application can embed the library directly without either runtime layer.
+| Playground resource | Limit |
+| --- | --- |
+| Rule source | 16 KiB |
+| Input | 1 MiB |
+| Time per operation | 3 seconds |
+| Wasm linear memory | 128 MiB, plus browser overhead outside Wasm |
+| Displayed matches | 100 rule names and 200 occurrences |
+| Displayed evidence | 20 findings and 80 field rows |
+| Response size | 64 KiB shared across all results |
 
-The playground displays at most 100 rule names, 200 occurrences, 20 evidence findings, and 80 evidence field rows within a shared 64 KiB response. Evidence capture copies are limited to 256 bytes per capture inside the worker; captured values are omitted from the response. These are display limits: conditions and correlation use the complete scan. A timeout or runtime failure produces no complete result, and the worker is discarded. Native file paths and memory mapping are not part of this byte-buffer interface.
+Display limits apply after evaluation. The worker copies at most 256 bytes per capture and omits captured values from its response. A timeout or runtime failure discards the worker and its results.
+
+For your own browser build, pair Go's [Wasm runtime](https://go.dev/wiki/WebAssembly) with the matching `wasm_exec.js`. A [WASI reactor](https://go.dev/blog/wasmexport) needs a host that supplies WASI imports and initializes the module before calling its exports.
