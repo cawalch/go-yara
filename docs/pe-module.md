@@ -1,9 +1,8 @@
 # PE headers, sections, imports, and exports
 
-Import `pe` to inspect PE32 and PE32+ headers, sections, standard imports, and
-export metadata. This module uses
-[go-pe](https://github.com/cawalch/go-pe) for parsing. go-pe is an independent
-library; it has no dependency on go-yara or its module interfaces.
+Import `pe` to inspect PE32 and PE32+ files with [go-pe](https://github.com/cawalch/go-pe).
+For checksums and signature verification, scan a complete file or byte slice.
+[Reader and block scans](#input-limits-and-compatibility) expose a limited view.
 
 ```yara
 import "pe"
@@ -18,21 +17,14 @@ rule WritableExecutableSection {
 }
 ```
 
-The module implements headers, sections, section lookup, RVA-to-file-offset
-mapping, overlay metadata, `declared_extent` / `input_truncated` bounds under
-[#501](https://github.com/cawalch/go-yara/issues/501), `is_dotnet()` under
-[#502](https://github.com/cawalch/go-yara/issues/502), full-file PE checksum
-calculation, standard import and export metadata, import and export queries by
-name, ordinal, or regex, the standard import hash under
-[#359](https://github.com/cawalch/go-yara/issues/359), resource metadata and
-locale queries under [#474](https://github.com/cawalch/go-yara/issues/474),
-version-information resources under
-[#475](https://github.com/cawalch/go-yara/issues/475), Rich headers under
-[#508](https://github.com/cawalch/go-yara/pull/508), CodeView `pdb_path` under
-[#509](https://github.com/cawalch/go-yara/pull/509), Authenticode signature
-metadata under [#478](https://github.com/cawalch/go-yara/issues/478), and
-offline Authenticode integrity verification under
-[#481](https://github.com/cawalch/go-yara/issues/481).
+| Task | Reference |
+| --- | --- |
+| Inspect the image layout | [Fields](#supported-fields), [sections](#section-lookup), [RVA mapping](#rva-mapping), [overlay](#overlay) |
+| Look up symbols | [Imports](#standard-imports), [import hash](#import-hash), [exports](#standard-exports) |
+| Check file integrity | [Checksum](#checksum-calculation), [signatures](#signatures) |
+| Read embedded metadata | [Resources](#resources), [version information](#version-information), [Rich signature](#rich-signature), [debug metadata](#debug-metadata-pdb_path) |
+| Integrate with a scanner | [Input limits](#input-limits-and-compatibility), [runtime behavior](#runtime-behavior), [validation](#validation) |
+
 Delayed imports, flagged import queries, single-argument/mixed regex
 `pe.imports`, `signatures[i].valid_on(timestamp)`, and
 `signatures[i].file_digest` remain unsupported and fail compilation.
@@ -69,40 +61,27 @@ at most 96 entries; `number_of_sections` preserves the declared count.
 | `pe.rich_signature` | `offset`, `length`, `key`, `raw_data`, `clear_data`, `version_data` |
 | `pe` debug metadata | `pdb_path` |
 
-`base_of_data` is undefined for PE32+. `checksum` contains the stored header
-value; it doesn't verify the file. Use `pe.calculate_checksum()` to compute the
-PE image checksum across the complete file bytes (excluding the aligned
-optional-header `CheckSum` slot, matching libyara) and compare against
-`pe.checksum`. Data directory entries describe locations and sizes. The array
-exposes at most the first 16 entries, limited by `number_of_rva_and_sizes`. The
-adapter parses imports and exports on demand.
+`base_of_data` is undefined for PE32+. Data directories expose the first
+`min(number_of_rva_and_sizes, 16)` entries.
+
+Machine, subsystem, COFF, DLL, directory, optional-header, section, and
+resource [constants](../compiler/modules_pe_constants.go) are available even
+when the input is not a PE image.
 
 ## Checksum calculation
 
-`pe.calculate_checksum()` lazily computes the Windows PE header checksum once
-per scan over the complete contiguous input (`peFullScanData`, where
-`len(data) == filesize`). Unlike stored `pe.checksum`, it examines all file
-bytes in bounded 64 KiB chunks and polls cancellation between chunks. It leaves
-the checksum `undefined` (never a partial-prefix checksum) on:
+Compare the stored `pe.checksum` with `pe.calculate_checksum()`. The latter
+computes the Windows checksum once per scan, skipping the aligned optional
+header `CheckSum` slot. It checks cancellation between 64 KiB chunks.
 
-- Non-PE or rejected headers (`pe.is_pe == 0`)
-- Reader streams (`ScanReader*`, `MatchesReader*`) longer than 64 KiB
-- Non-regular files scanned through `ScanFile` or `ScanFileWithContext` longer than 64 KiB
-- Segmented or partial `BlockScanner` / `MatchingRulesInBlock*` scans (`base != 0` or `len(data) != filesize`)
-- Host snapshots (`WithModuleData("pe", ...)`) and deserialized legacy rules without custom callbacks
-
-`name` contains the eight-byte section name with trailing NUL bytes removed.
-Embedded NUL bytes remain. `full_name` resolves a COFF string-table reference
-when present. A resolved name with nonprintable bytes is undefined, following
-the libyara oracle's C-locale behavior.
-
-The module provides libyara's machine, subsystem, COFF characteristics, DLL
-characteristics, directory-index, optional-header magic, section-flag, and
-`RESOURCE_TYPE_*` resource-type constants. For the complete list, see
-[`modules_pe_constants.go`](../compiler/modules_pe_constants.go). Constants are
-available even when the input isn't a PE image.
+The result is undefined for rejected images and [incomplete inputs](#input-limits-and-compatibility).
+Host snapshots and deserialized legacy rules require a custom callback.
 
 ## Section lookup
+
+`name` strips trailing NULs from the eight-byte section name and preserves
+embedded NULs. `full_name` resolves COFF string-table references. A resolved
+name with nonprintable bytes is undefined under the oracle's C locale.
 
 `pe.section_index(name)` returns the zero-based index of the first exposed
 section whose raw `name` matches. Matching is case-sensitive and uses C-string
@@ -611,17 +590,14 @@ This preserves the adapter's existing strict-header compatibility boundary.
 
 ## Address mapping
 
-**Field naming (`entry_point` vs `entry_point_raw`)**: `entry_point` is the
-mapped **file offset** (`-1` if unmapped or past `filesize`), whereas
-`entry_point_raw` is the raw **RVA** (`AddressOfEntryPoint`) from the optional
-header — matching libyara's runtime behavior even though callers sometimes expect
-the reverse from the word `raw`.
+| Field | Value |
+| --- | --- |
+| `pe.entry_point_raw` | RVA from the optional header's `AddressOfEntryPoint` |
+| `pe.entry_point` | [Mapped file offset](#rva-mapping), or `-1` for an unmapped or out-of-file target |
 
-`entry_point` follows libyara 4.5.8's file-scan policy, including alignment rounding
-and selection of overlapping sections. This policy belongs to the adapter;
-go-pe retains its own RVA mapping contract. Import and export metadata use
-go-pe's mapping, including first-section precedence, unrounded raw offsets, and strict
-raw-data bounds. These policies can differ from libyara on unusual layouts.
+Entry points follow libyara 4.5.8's alignment and overlapping-section rules.
+Import and export metadata use go-pe's first-section precedence, unrounded raw
+offsets, and strict raw-data bounds. These policies can differ on unusual layouts.
 
 ### Managed (.NET / CLR) images and native entry-point rules
 
@@ -680,50 +656,38 @@ libyara accepts some of these malformed layouts and can expose partial results.
 This implementation does not claim parity for them. Tests record these
 intentional differences separately from differential parity checks.
 
-`Scan` and `ScanWithContext` make the entire supplied byte buffer available.
-`ScanFile` and `ScanFileWithContext` expose the entire contents of regular
-files. If you intentionally call `Scan(prefix)` with a truncated prefix
-(such as the first 64 KiB of a larger binary), `filesize` equals `len(prefix)`,
-section headers keep their declared `raw_data_offset` / `raw_data_size`, and
-RVAs targeting bytes past `len(prefix)` map `pe.entry_point` to `-1`. Without a
-truncation guard, rules testing `pe.entry_point < s.raw_data_offset` or section
-extent bounds can invert on clean binaries. Check `not pe.input_truncated`
-(`pe.declared_extent <= filesize`) before trusting entry-point containment or
-declared section extents (`pe.declared_extent` reports the highest byte offset
-declared across headers, `size_of_headers`, exposed section raw ranges, and the
-certificate directory; `pe.input_truncated` is `1` when `filesize <
-pe.declared_extent` and `0` otherwise, or `undefined` for non-PE inputs).
-`ScanReader`, `ScanReaderWithContext`, `MatchesReader`, and
-`MatchesReaderWithContext` retain only the first 64 KiB, as they do for integer
-reads. PE headers, section tables, and COFF names must fit in that prefix for
-the image to be recognized, import descriptors and names must fit there for
-import fields to be defined, and export tables and names must fit there for
-export fields to be defined. Target offset bounds, overlay extents, and
-`filesize` still use the full stream length, so `pe.input_truncated` stays `0`
-on complete streams whose headers fit in 64 KiB. For cross-engine libyara rules
-without `pe.input_truncated`, require
+| Input | Bytes available to the PE parser | Whole-file operations |
+| --- | --- | --- |
+| Byte slice or regular file | All supplied bytes | Available |
+| Reader, pipe, or device | First 64 KiB | Only if the entire input fits |
+| Memory blocks | First block at file offset zero | Only if that block covers the entire logical file |
+| `WithModuleData("pe", data)` | Host snapshot | Depends on the supplied callbacks |
+
+**Reader scans.** Headers, section tables, and COFF names must fit in the
+prefix for recognition. Import and export records must also fit for their
+fields to be defined. Offset bounds, overlay extents, and `filesize` use the
+full stream length. A complete stream can have `pe.input_truncated == 0`
+even when some records lie beyond the prefix.
+
+**Partial byte slices.** Calling `Scan(prefix)` sets `filesize` to
+`len(prefix)`. Section headers keep their declared offsets and sizes, but
+an entry point beyond the supplied bytes maps to `-1`. Check
+`not pe.input_truncated` before comparing entry points with section bounds.
+
+`pe.declared_extent` includes headers, `size_of_headers`, exposed raw section
+ranges, and the certificate directory. For PE inputs, `pe.input_truncated`
+is 1 when `filesize < pe.declared_extent` and 0 otherwise. For rules shared
+with libyara, check section bounds with
 `for all s in pe.sections : (s.raw_data_offset + s.raw_data_size <= filesize)`.
 
-File scans can map regular files of at least 128 KiB (`fs.MinMmapFileSize`) on
-supported platforms. When the scanner reads a regular file into memory,
-`ScanFileWithContext` checks cancellation between reads. Non-regular files
-follow the same input limits as reader scans. Whole-file operations require
-the entire contiguous input (`len(data) == filesize`).
-
-`BlockScanner` and `MatchingRulesInBlock*` operate strictly on **file offsets**,
-not process virtual addresses. Only a block with `Base == 0` can expose PE
-metadata; non-zero bases leave `is_pe == 0`, multi-block streams are not
-concatenated for metadata parsing, and partial/incomplete `Base == 0` blocks
-leave whole-file operations `undefined`. See the
-[native PE input availability matrix](design/rfc_native_pe_module.md#input-availability-block-boundaries-and-cancellation)
-for the complete per-API decision table and cancellation checkpoints.
+**Blocks.** Block bases are file offsets. The scanner never joins blocks for
+PE parsing. Without a block at offset zero, `pe.is_pe` is 0.
 
 ## Runtime behavior
 
-The compiler imports go-pe directly, so Go downloads it during builds even
-when an application uses no PE rules. Applications do not need a separate
-checkout. The parser uses only the standard library and requires no CGO. PE
-support is built in; it is not a separately installed plugin.
+The compiler includes go-pe as a pure Go dependency. On supported platforms
+regular files of at least 128 KiB can use memory mapping. When reading a
+regular file into memory, `ScanFileWithContext` checks cancellation between reads.
 
 The first field access or PE query parses the headers and sections.
 Subsequent rules share that scan's snapshot. Version objects, overlay metadata, directory descriptors, and section objects are
@@ -771,26 +735,21 @@ dispatch uses the same schema check as automatic field loading.
 
 ## Validation
 
-The differential suite uses libyara 4.5.8 in CI. It covers PE32 and PE32+
-headers, constants, section names, section lookup, RVA mapping, overlay
-metadata, standard import counts, details, ordinal aliases, queries, and
-imphash, export metadata and queries, resource metadata, locales, and constants,
-version-information dictionaries and ordered entries,
-undefined fields, entry-point mappings, real Go-toolchain PE
-fixtures, scanner reuse, compiled-program round trips, compact scans, and
-reader scans within the retention limit.
-
-To run the focused tests, install the `yara` CLI on `PATH`, then run:
+Install the [pinned YARA CLI](../tests/integration/oracle-version.txt) on
+`PATH` to compare the module with libyara. Run the focused tests and benchmarks
+from the repository root.
 
 ```sh
 go test ./compiler ./tests/integration -run 'TestPE|TestLibyaraPE' -count=1
 go test ./compiler -run '^$' -bench 'BenchmarkPE(Module|Scanner|Sections|RVA|Overlay|Imports|Imphash|Exports|ExportQueries|Resources|VersionInfo|Signatures)$' -benchmem
 ```
 
-The oracle tests skip if the CLI is absent. CI installs and checks the pinned
-oracle before running the suite. `FuzzPEAdapter` exercises the adapter with
-arbitrary input, including PE32/PE32+ imports, ordinals, and exports. Separate
-tests record strict rejection and name or forwarder differences from libyara.
-See [PE capability report (YARA Forge 20261108)](pe-capability-report.md) and
-[`tests/integration/pe_capability_matrix_test.go`](../tests/integration/pe_capability_matrix_test.go)
-for the external corpus audit, non-PE blocker triage, and slice benefit matrix.
+Differential tests skip when the pinned CLI is missing or has a different
+version. CI verifies the oracle before running the suite. `FuzzPEAdapter`
+covers PE32 and PE32+ input, including imports, ordinals, and exports.
+
+### Historical references
+
+- [Original PE design](design/rfc_native_pe_module.md)
+- [YARA Forge 20261108 coverage report](pe-capability-report.md) and its
+  [corpus tests](../tests/integration/pe_capability_matrix_test.go)
