@@ -1,11 +1,29 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Added
+
+* [Nightly YARA Forge benchmarks](scripts/forge-perf/) track rule coverage, compile time, cache size,
+  reload time, memory use, and scan throughput. Each run compares results with a compatible earlier
+  run when available. ([#783](https://github.com/cawalch/go-yara/pull/783))
+
+### Changed
+
+* `ScanReader` builds match records after evaluating rules. If you enable `WithReportedMatchesOnly()`,
+  it allocates records only for reported rules. ([#777](https://github.com/cawalch/go-yara/pull/777))
+* `MatchesReader` and `ScanReader` with `WithoutMatches()` can keep per-string totals across windows
+  for fixed-width text rules that only test presence or compare counts. Positional queries, match
+  limits, rule profiling, and telemetry still use individual occurrences. ([#784](https://github.com/cawalch/go-yara/pull/784))
+* Reader and block scans now share condition evaluation and profiling. The deprecated streaming
+  methods remain available, and the compiled rule format stays at 22.
+  ([#778](https://github.com/cawalch/go-yara/pull/778), [#780](https://github.com/cawalch/go-yara/pull/780), [#781](https://github.com/cawalch/go-yara/pull/781))
+* The CI performance check alternates baseline and candidate runs, repeats suspected timing
+  regressions with longer samples, and saves the measurements. Allocation regressions still fail
+  immediately. ([#782](https://github.com/cawalch/go-yara/pull/782))
 
 ## [v0.12.0] - 2026-12-10
 
@@ -467,3 +485,5 @@ Measurements compare individual changes with their preceding commits, not v0.8.2
 * Strict recursive-descent parser, typed AST, and compile-time semantic analysis.
 * Aho-Corasick literal automaton and Thompson VM regex engine.
 * Zero CGO dependencies.
+
+[Unreleased]: https://github.com/cawalch/go-yara/compare/v0.12.0...main
