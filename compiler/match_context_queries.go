@@ -13,6 +13,7 @@ type MatchContext struct {
 	Data                      []byte
 	Blocks                    []MemoryBlock
 	Matches                   map[string][]Match // Pattern -> list of matches (populated by BuildMatchContext/PopulateMatchContext)
+	streamCounts              map[string]int64   // Reader totals for count-only assertions.
 	slotRule                  *CompiledRule
 	spansByIndex              [][]matchSpan
 	touchedSlots              []int
@@ -225,14 +226,17 @@ func (mc *MatchContext) matchCount(id string) int {
 	return len(mc.spansFor(id))
 }
 
-func (mc *MatchContext) matchCountSlot(slot int, id string) int {
+func (mc *MatchContext) matchCountSlot(slot int, id string) int64 {
 	if mc == nil {
 		return 0
 	}
-	if mc.slotRule != nil && slot >= 0 && slot < len(mc.spansByIndex) {
-		return len(mc.spansByIndex[slot])
+	if mc.streamCounts != nil {
+		return mc.streamCounts[id]
 	}
-	return mc.matchCount(id)
+	if mc.slotRule != nil && slot >= 0 && slot < len(mc.spansByIndex) {
+		return int64(len(mc.spansByIndex[slot]))
+	}
+	return int64(mc.matchCount(id))
 }
 
 func (mc *MatchContext) matchAt(id string, index int) (matchSpan, bool) {

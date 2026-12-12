@@ -160,6 +160,7 @@ func (ctx *MatchContext) ResetForRule(rule *CompiledRule, data []byte) {
 
 // Reset clears the match context for reuse
 func (ctx *MatchContext) Reset(data []byte) {
+	ctx.streamCounts = nil
 	ctx.matchFilter = nil
 	ctx.moduleCache = nil
 	ctx.assertionResults = nil
