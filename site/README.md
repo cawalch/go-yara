@@ -4,7 +4,9 @@ The nine public pages use Astro Starlight and deploy to [GitHub Pages](https://c
 
 ## Local checks
 
-Use Node 26, Python 3.12 or later, and the Go version required by the repository. From the repository root:
+Use Node 26, Python 3.12 or later, the Go version required by the repository, and the GitHub CLI. Fetch the release tags before building. The current examples require go-yara v0.12.0 or later.
+
+Run the checks from the repository root.
 
 ```sh
 npm ci --prefix site
@@ -34,7 +36,7 @@ The deployment workflow resolves the latest stable GitHub release on every build
 
 Every page shows its release version and links to that release. The site has one current version; older release notes remain on GitHub. A release publication or completion of the Release workflow rebuilds the site. The latter also covers releases created with `GITHUB_TOKEN`, which do not trigger another release event workflow. Pushes to `main` rebuild it too, so prose fixes do not need a Go release. Internal links, anchors, local assets, canonical URLs, page metadata, and the nine-page sitemap are checked on every build. External links are checked before deployment.
 
-Automated checks cannot establish that every explanatory sentence still matches the implementation. Use this table during code review. For an unreleased behavior change, add a documentation task to the changelog and finish the corresponding prose change before publishing the release. Explicitly marked unreleased examples may be published separately from the stable reference: require a source checkout, state the release exclusion beside the commands, and validate them only against HEAD. The modules page uses the capture fixtures from the tagged checkout. The preparation script runs them against revisions with format 22 or later.
+Automated checks cannot establish that every explanatory sentence still matches the implementation. Use this table during code review. For an unreleased behavior change, add a documentation task to the changelog and finish the corresponding prose change before publishing the release. Explicitly marked unreleased examples may be published separately from the stable reference: require a source checkout, state the release exclusion beside the commands, and validate them only against HEAD. The modules page uses the capture fixtures from the tagged checkout. The preparation script checks them on both the release and the working tree.
 
 | Changed code or contract | Pages to review |
 | --- | --- |
