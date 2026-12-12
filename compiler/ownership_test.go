@@ -175,7 +175,7 @@ rule owned {
 		t.Fatalf("public compatibility metadata changed scan result: %+v", result)
 	}
 
-	streamingMatches, err := NewStreamingProcessor(program).ProcessBytes(context.Background(), []byte("test"))
+	streamingMatches, err := NewLiteralOccurrenceScanner(program).ProcessBytes(context.Background(), []byte("test"))
 	if err != nil {
 		t.Fatalf("ProcessBytes() error after metadata mutation = %v", err)
 	}

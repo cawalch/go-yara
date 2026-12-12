@@ -58,7 +58,7 @@ func TestStreamingCancellationInsideFinalChunk(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, early := range []bool{false, true} {
-		stream := NewStreamingProcessor(program)
+		stream := NewLiteralOccurrenceScanner(program)
 		stream.EarlyTermination = early
 		for _, file := range []bool{false, true} {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)

@@ -1,7 +1,6 @@
 package compiler
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -45,12 +44,15 @@ type sharedAutomatonEntry struct {
 // (such as tag filters, match limits, hooks, or fast-scan flags) are required, instantiate an
 // explicit Scanner via NewScanner.
 type CompiledProgram struct {
-	moduleSchemas   map[string]*ModuleSchema
-	nativePCAP      bool
-	Rules           []*CompiledRule
-	sharedAutomaton *acAutomaton
-	Stats           map[string]any
-	externalValues  *atomic.Pointer[map[string]externalValue]
+	moduleSchemas                  map[string]*ModuleSchema
+	nativePCAP                     bool
+	sharedHasTextOrAlternative     bool
+	allRulesUseSharedPatterns      bool
+	hasHeaderOrMandatoryAssertions bool
+	Rules                          []*CompiledRule
+	sharedAutomaton                *acAutomaton
+	Stats                          map[string]any
+	externalValues                 *atomic.Pointer[map[string]externalValue]
 
 	// Lookup table: shared automaton entry -> exact text/regex/hex verifier.
 	// Built once at compile time, used by extractGlobalMatches for O(1) routing.
@@ -71,14 +73,8 @@ type CompiledProgram struct {
 	compactPrefilter        *compactPrefilter
 	booleanRouting          func() *wordmatch.RoutedProgram
 
-	// Streaming support
-	streamingProcessor             *StreamingProcessor
-	sharedHasTextOrAlternative     bool
-	allRulesUseSharedPatterns      bool
-	hasHeaderOrMandatoryAssertions bool
-	enableStreaming                bool
-
-	scannerPool *sync.Pool
+	legacyStreaming legacyStreamingState
+	scannerPool     *sync.Pool
 }
 
 // NewCompiledProgram prepares compiled rules for scanning. Preparation errors
@@ -370,108 +366,4 @@ func (cp *CompiledProgram) totalInstructionCount() int {
 		}
 	}
 	return total
-}
-
-// streamingMu guards program streaming configuration and publication of the
-// latest progress pointer. Programs may be shallow-copied or initialized
-// without a constructor, so the lock lives outside the program. It is held
-// only for configuration, scan setup, and progress snapshots.
-var streamingMu sync.Mutex
-
-// EnableStreaming enables or disables pattern-only streaming for future scans.
-//
-// Deprecated: Configure a [NewLiteralOccurrenceScanner] per active scan.
-func (cp *CompiledProgram) EnableStreaming(enable bool) {
-	streamingMu.Lock()
-	defer streamingMu.Unlock()
-	cp.enableStreaming = enable
-	if enable && cp.streamingProcessor == nil {
-		cp.streamingProcessor = NewLiteralOccurrenceScanner(cp)
-	}
-}
-
-// IsStreamingEnabled reports whether streaming is enabled for future scans.
-//
-// Deprecated: Configure a [NewLiteralOccurrenceScanner] per active scan.
-func (cp *CompiledProgram) IsStreamingEnabled() bool {
-	streamingMu.Lock()
-	defer streamingMu.Unlock()
-	return cp.enableStreaming
-}
-
-// SetStreamingChunkSize sets the chunk size for future scans after the first
-// call to EnableStreaming(true).
-//
-// Deprecated: Use [StreamingProcessor.SetChunkSize].
-func (cp *CompiledProgram) SetStreamingChunkSize(chunkSize int) {
-	streamingMu.Lock()
-	defer streamingMu.Unlock()
-	if cp.streamingProcessor != nil {
-		cp.streamingProcessor.SetChunkSize(chunkSize)
-	}
-}
-
-// EnableStreamingEarlyTermination sets whether future scans stop after the
-// first matching chunk, after the first call to EnableStreaming(true).
-//
-// Deprecated: Use [StreamingProcessor.EnableEarlyTermination].
-func (cp *CompiledProgram) EnableStreamingEarlyTermination(enable bool) {
-	streamingMu.Lock()
-	defer streamingMu.Unlock()
-	if cp.streamingProcessor != nil {
-		cp.streamingProcessor.EnableEarlyTermination(enable)
-	}
-}
-
-// ProcessFileStreaming returns text-pattern matches from a file using chunked
-// streaming. Concurrent calls use independent scan state and the configuration
-// in effect when each call starts. Use ScanFile for full rule evaluation.
-//
-// Deprecated: Use [StreamingProcessor.ProcessFile] on a per-scan processor.
-func (cp *CompiledProgram) ProcessFileStreaming(ctx context.Context, filename string) ([]StreamingMatch, error) {
-	scan, err := cp.startStreamingScan()
-	if err != nil {
-		return nil, err
-	}
-	return scan.ProcessFile(ctx, filename)
-}
-
-// ProcessBytesStreaming returns text-pattern matches from byte data using
-// chunked streaming. Concurrent calls use independent scan state and the
-// configuration in effect when each call starts. Use Scan for full rule
-// evaluation.
-//
-// Deprecated: Use [StreamingProcessor.ProcessBytes] on a per-scan processor.
-func (cp *CompiledProgram) ProcessBytesStreaming(ctx context.Context, data []byte) ([]StreamingMatch, error) {
-	scan, err := cp.startStreamingScan()
-	if err != nil {
-		return nil, err
-	}
-	return scan.ProcessBytes(ctx, data)
-}
-
-func (cp *CompiledProgram) startStreamingScan() (StreamingProcessor, error) {
-	streamingMu.Lock()
-	defer streamingMu.Unlock()
-	if !cp.enableStreaming {
-		return StreamingProcessor{}, errors.New("streaming is not enabled")
-	}
-
-	scan := *cp.streamingProcessor
-	scan.progress = &streamingProgress{}
-	cp.streamingProcessor.progress = scan.progress
-	return scan, nil
-}
-
-// GetStreamingProgress returns progress for the most recently started scan,
-// even if an earlier scan is still running.
-//
-// Deprecated: Use [StreamingProcessor.GetProgress] on the active processor.
-func (cp *CompiledProgram) GetStreamingProgress() (processed, total int64, percent float64, matches int) {
-	streamingMu.Lock()
-	defer streamingMu.Unlock()
-	if cp.streamingProcessor != nil {
-		return cp.streamingProcessor.GetProgress()
-	}
-	return 0, 0, 0, 0
 }

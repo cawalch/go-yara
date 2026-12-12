@@ -365,7 +365,7 @@ rule stream_rule {
 	program, err := NewCompiler().CompileSource(ruleSource)
 	require.NoError(t, err)
 
-	sp := NewStreamingProcessor(program)
+	sp := NewLiteralOccurrenceScanner(program)
 	sp.ChunkSize = 32
 
 	chunksHit := 0
