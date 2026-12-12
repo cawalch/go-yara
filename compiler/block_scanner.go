@@ -313,7 +313,10 @@ func (scanner *BlockScanner) FinishWithContext(ctx context.Context) (result *Sca
 	if !s.omitMatches && len(scanner.matches) > 0 && (s.matchDataMax > 0 || s.matchContextEnabled || s.evidenceMax > 0) {
 		scanner.indexMatchBlocks()
 	}
-	headerContext := &MatchContext{Blocks: blocks, FileSize: scanner.fileSize, cancelDone: ctx.Done()}
+	scan := accumulatedRuleScan{
+		scanner: s, result: result, profileCounts: scanner.profileCounts,
+		header: MatchContext{Blocks: blocks, FileSize: scanner.fileSize, cancelDone: ctx.Done()},
+	}
 
 	for _, rule := range scanner.program.Rules {
 		if err := ctx.Err(); err != nil {
@@ -334,54 +337,19 @@ func (scanner *BlockScanner) FinishWithContext(ctx context.Context) (result *Sca
 				return nil, err
 			}
 		}
-		counts := scanner.profileCounts[rule.Name]
-		state := ruleProfileState{iterations: s.interp.iterations, accumulated: true, candidates: counts.candidates, falseCandidates: counts.falseCandidates}
-		if s.hookMask&hookBitRuleProfile != 0 {
-			state.started = time.Now()
-		}
-		if !s.streamHeaderConstraintsMatch(ctx, rule, headerContext) {
-			if err := ctx.Err(); err != nil {
-				return nil, err
+		var perRule map[string][]Match
+		evaluation, err := scan.evaluate(ctx, rule, func() {
+			perRule = normalizedBlockMatches(scanner.matches[rule.Name])
+			for id, matches := range perRule {
+				for _, match := range matches {
+					s.matchCtx.addMatchSpan(id, matchSpan{Offset: match.Offset, Length: match.Length})
+				}
 			}
-			s.recordRuleOutcome(result, rule, false)
-			result.PrunedRules = append(result.PrunedRules, rule.Name)
-			s.recordPrunedRule(rule, state)
-			continue
-		}
-
-		perRule := normalizedBlockMatches(scanner.matches[rule.Name])
-		s.matchCtx.Reset(nil)
-		s.matchCtx.moduleCache = &s.moduleCache
-		s.matchCtx.assertionResults = s.assertionResults
-		s.configureRuleMatchContext(ctx, rule)
-		s.matchCtx.Blocks = blocks
-		s.matchCtx.FileSize = scanner.fileSize
-		for id, matches := range perRule {
-			for _, match := range matches {
-				s.matchCtx.addMatchSpan(id, matchSpan{Offset: match.Offset, Length: match.Length})
-			}
-		}
-		state.populated = true
-		if !s.prefilterDisabled && rule.RequiresStringMatch && !s.matchCtx.hasSpans() {
-			s.recordRuleOutcome(result, rule, false)
-			if s.hookMask&(hookBitTelemetry|hookBitRuleProfile) != 0 {
-				s.recordRuleEvaluatedHooks(rule, false, state)
-			}
-			continue
-		}
-
-		if err := s.executeCondition(rule); err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, ctxErr
-			}
+		})
+		if err != nil {
 			return nil, err
 		}
-		matched := s.interp.ruleResultByIndex(rule.Index, rule.Name)
-		if s.hookMask&(hookBitTelemetry|hookBitRuleProfile) != 0 {
-			s.recordRuleEvaluatedHooks(rule, matched, state)
-		}
-		s.recordRuleOutcome(result, rule, matched)
-		materialize := !s.omitMatches && (!s.reportedMatchesOnly || (matched && !rule.IsPrivate))
+		materialize := !s.omitMatches && (!s.reportedMatchesOnly || (evaluation.matched && !rule.IsPrivate))
 		if materialize && len(perRule) > 0 && result.Matches != nil {
 			publicMatches := clonePublicRuleMatches(rule, perRule)
 			if publicMatches != nil {
