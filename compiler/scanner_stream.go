@@ -9,7 +9,6 @@ import (
 	"io"
 	"math"
 	"slices"
-	"time"
 
 	"github.com/cawalch/go-yara/regex"
 )
@@ -699,7 +698,10 @@ func (s *Scanner) evaluateStreamMatches(
 	if len(acc.headerBlock) > 0 {
 		blocks = append(blocks, MemoryBlock{Base: 0, Data: acc.headerBlock})
 	}
-	headerContext := &MatchContext{Blocks: blocks, FileSize: acc.fileSize, cancelDone: ctx.Done()}
+	scan := accumulatedRuleScan{
+		scanner: s, result: result, profileCounts: acc.profileCounts,
+		header: MatchContext{Blocks: blocks, FileSize: acc.fileSize, cancelDone: ctx.Done()},
+	}
 
 	done := ctx.Done()
 	for _, rule := range s.program.Rules {
@@ -710,62 +712,19 @@ func (s *Scanner) evaluateStreamMatches(
 			continue
 		}
 
-		counts := acc.profileCounts[rule.Name]
-		state := ruleProfileState{
-			iterations: s.interp.iterations, accumulated: true,
-			candidates: counts.candidates, falseCandidates: counts.falseCandidates,
-		}
-		if s.hookMask&hookBitRuleProfile != 0 {
-			state.started = time.Now()
-		}
-
-		// Check fixed-offset header constraints
-		if !s.streamHeaderConstraintsMatch(ctx, rule, headerContext) {
-			if err := ctx.Err(); err != nil {
-				return nil, err
+		evaluation, err := scan.evaluate(ctx, rule, func() {
+			for id, spans := range acc.accumulatedSpans[rule.Name] {
+				for _, sp := range spans {
+					s.matchCtx.addMatchSpan(id, sp)
+				}
 			}
-			s.recordRuleResult(rule, false)
-			if result.RuleResults != nil {
-				result.RuleResults[rule.Name] = false
-			}
-			result.PrunedRules = append(result.PrunedRules, rule.Name)
-			s.recordPrunedRule(rule, state)
-			continue
-		}
-
-		s.matchCtx.ResetForRule(rule, nil)
-		s.matchCtx.moduleCache = &s.moduleCache
-		s.matchCtx.assertionResults = s.assertionResults
-		s.configureRuleMatchContext(ctx, rule)
-		s.matchCtx.Blocks = blocks
-		s.matchCtx.FileSize = acc.fileSize
-
-		for id, spans := range acc.accumulatedSpans[rule.Name] {
-			for _, sp := range spans {
-				s.matchCtx.addMatchSpan(id, sp)
-			}
-		}
-		s.matchCtx.normalizeMatches()
-
-		state.populated = true
-		if !s.prefilterDisabled && rule.RequiresStringMatch && !s.matchCtx.hasSpans() {
-			s.recordRuleOutcome(result, rule, false)
-			if s.hookMask&(hookBitTelemetry|hookBitRuleProfile) != 0 {
-				s.recordRuleEvaluatedHooks(rule, false, state)
-			}
-			continue
-		}
-
-		if err := s.executeCondition(rule); err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, ctxErr
-			}
+			s.matchCtx.normalizeMatches()
+		})
+		if err != nil {
 			return nil, err
 		}
-		matched := s.interp.ruleResultByIndex(rule.Index, rule.Name)
-		s.recordRuleOutcome(result, rule, matched)
-		if s.hookMask&(hookBitTelemetry|hookBitRuleProfile) != 0 {
-			s.recordRuleEvaluatedHooks(rule, matched, state)
+		if evaluation.pruned {
+			continue
 		}
 		if !s.omitMatches && !s.reportedMatchesOnly && result.Matches != nil {
 			if ruleMatches := materializeStreamRuleMatches(acc, rule); ruleMatches != nil {
