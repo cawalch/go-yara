@@ -285,6 +285,7 @@ type streamAccumulator struct {
 	fileSize         int64
 	headerBlock      []byte
 	accumulatedSpans map[string]map[string][]matchSpan
+	counts           map[string]map[string]int64
 	// matchData holds optional byte prefixes in accumulatedSpans order.
 	matchData     map[string]map[string][][]byte
 	captureInputs map[string]map[string][]captureInput
@@ -531,6 +532,13 @@ func (s *Scanner) scanReaderStream(ctx context.Context, r io.Reader, boolean boo
 				continue
 			}
 
+			if s.useStreamCounts(rule) {
+				s.matchCtx.forEachSpanSlice(func(id string, spans []matchSpan) {
+					acc.addCount(rule.Name, id, window.ownedTextCount(spans))
+				})
+				continue
+			}
+
 			// Budget settled occurrences after ASCII/wide normalization and window
 			// ownership. Provisional matches remain local to the current chunk.
 			var budget *ruleMatchBudget
@@ -593,7 +601,7 @@ func (s *Scanner) scanReaderStream(ctx context.Context, r io.Reader, boolean boo
 
 		s.leaveScanPhase(previousPhase)
 		if s.hookMask&hookBitChunkBoundary != 0 {
-			s.dispatchChunk(primaryStart, n, len(acc.accumulatedSpans))
+			s.dispatchChunk(primaryStart, n, len(acc.accumulatedSpans)+len(acc.counts))
 		}
 
 		// A short read cannot establish whether the capture is complete.
@@ -658,7 +666,7 @@ func (s *Scanner) checkStreamEarlyTermination(
 		if !s.shouldEvaluateRule(rule) || !s.hasMatchingTag(rule) || !s.canRuleEarlyTerminate(rule, len(acc.headerBlock)) {
 			continue
 		}
-		if len(acc.accumulatedSpans[rule.Name]) == 0 {
+		if len(acc.accumulatedSpans[rule.Name]) == 0 && len(acc.counts[rule.Name]) == 0 {
 			continue
 		}
 		if len(rule.HeaderConstraints) > 0 && !s.ruleConstraintsMatchContext(rule, headerCtx, false) {
@@ -668,12 +676,7 @@ func (s *Scanner) checkStreamEarlyTermination(
 		s.matchCtx.cancelDone = ctx.Done()
 		s.matchCtx.Blocks = blocks
 		s.matchCtx.FileSize = currentStreamOffset
-		for id, spans := range acc.accumulatedSpans[rule.Name] {
-			for _, sp := range spans {
-				s.matchCtx.addMatchSpan(id, sp)
-			}
-		}
-		s.matchCtx.normalizeMatches()
+		acc.populateRule(s.matchCtx, rule.Name)
 		if err := s.executeCondition(rule); err == nil {
 			if s.interp.ruleResultByIndex(rule.Index, rule.Name) {
 				return true
@@ -713,12 +716,7 @@ func (s *Scanner) evaluateStreamMatches(
 		}
 
 		evaluation, err := scan.evaluate(ctx, rule, func() {
-			for id, spans := range acc.accumulatedSpans[rule.Name] {
-				for _, sp := range spans {
-					s.matchCtx.addMatchSpan(id, sp)
-				}
-			}
-			s.matchCtx.normalizeMatches()
+			acc.populateRule(s.matchCtx, rule.Name)
 		})
 		if err != nil {
 			return nil, err

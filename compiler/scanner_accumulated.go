@@ -45,7 +45,7 @@ func (scan *accumulatedRuleScan) evaluate(ctx context.Context, rule *CompiledRul
 	state.populated = true
 
 	matched := false
-	if s.prefilterDisabled || !rule.RequiresStringMatch || s.matchCtx.hasSpans() {
+	if s.prefilterDisabled || !rule.RequiresStringMatch || len(s.matchCtx.streamCounts) > 0 || s.matchCtx.hasSpans() {
 		if err := s.executeCondition(rule); err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return ruleEvaluation{}, ctxErr
