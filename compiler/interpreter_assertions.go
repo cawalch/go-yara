@@ -121,7 +121,7 @@ func (i *Interpreter) evaluateAssertion(index int) (assertionResult, error) {
 	case OpAssertStringCount:
 		count := int64(0)
 		if i.matchContext != nil {
-			count = int64(i.matchContext.matchCountSlot(assertion.stringSlot, assertion.String))
+			count = i.matchContext.matchCountSlot(assertion.stringSlot, assertion.String)
 		}
 		matched = compareAssertion(count, assertion.Value, assertion.Comparison)
 	case OpAssertExternal, OpAssertUint16Eq, OpAssertUint32Eq, OpAssertFilesize:

@@ -1,0 +1,85 @@
+name: YARA Forge Performance
+
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  measure:
+    name: Measure YARA Forge full corpus
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      FORGE_RELEASE: "20261122"
+      FORGE_SHA256: 829b07a15d58cbaabe216b83ba3291810dd863b7a82c2a8972376af471bb88f9
+      FORGE_EXPECTED_RULES: "11853"
+      GOEXPERIMENT: ""
+      GOMAXPROCS: "2"
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+          cache: true
+
+      - name: Fetch and measure the pinned corpus
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d "$RUNNER_TEMP/forge-perf.XXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          archive="$scratch/forge.zip"
+          curl -fsSL --retry 3 --max-time 90 \
+            "https://github.com/YARAHQ/yara-forge/releases/download/$FORGE_RELEASE/yara-forge-rules-full.zip" \
+            -o "$archive"
+          printf '%s  %s\n' "$FORGE_SHA256" "$archive" | sha256sum -c -
+
+          unzip -p "$archive" packages/full/yara-rules-full.yar > "$scratch/forge.yar"
+          go build -o "$scratch/forge-perf" ./scripts/forge-perf
+
+          # GNU time records process peak RSS in KiB, without serialization or scanning.
+          args=(-rules "$scratch/forge.yar" -expected-rules "$FORGE_EXPECTED_RULES")
+          /usr/bin/time -f '%M' -o "$scratch/peak-rss-kib" \
+            "$scratch/forge-perf" "${args[@]}" > "$scratch/compile.json"
+          "$scratch/forge-perf" "${args[@]}" -scan > "$scratch/detailed.json"
+
+          runner_cpu=$(awk -F ': ' '/^model name/ { print $2; exit }' /proc/cpuinfo)
+          test -n "$runner_cpu"
+          jq -e --slurpfile detailed "$scratch/detailed.json" \
+            --arg release "$FORGE_RELEASE" --arg sha256 "$FORGE_SHA256" --arg commit "$GITHUB_SHA" \
+            --arg runner "$RUNNER_OS/$RUNNER_ARCH" --arg runner_cpu "$runner_cpu" \
+            --arg runner_image "${ImageOS:?}" --arg goexperiment "$GOEXPERIMENT" \
+            --argjson rss "$(< "$scratch/peak-rss-kib")" '
+              $detailed[0] as $full |
+              if .compiled_rules_sha256 != $full.compiled_rules_sha256 or .ignored_rules != $full.ignored_rules
+              then error("rule coverage changed between measurement processes")
+              else . + {
+                schema_version: 1, release: $release, corpus_sha256: $sha256, commit: $commit,
+                runner: $runner, runner_cpu: $runner_cpu, runner_image: $runner_image,
+                goexperiment: $goexperiment, compile_peak_rss_kib: $rss,
+                cache: $full.cache, scan: $full.scan
+              } end
+            ' "$scratch/compile.json" > "$RUNNER_TEMP/yara-forge-metrics.json"
+
+      - name: Save performance metrics
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: yara-forge-${{ env.FORGE_RELEASE }}-metrics-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/yara-forge-metrics.json
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Compare with earlier successful measurements
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/forge-perf/summarize.sh "$RUNNER_TEMP/yara-forge-metrics.json" | tee -a "$GITHUB_STEP_SUMMARY"

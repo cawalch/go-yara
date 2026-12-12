@@ -45,10 +45,12 @@ jobs:
           fi
 
           if [ -z "$CHANGED" ]; then
-            echo "go=true" >> "$GITHUB_OUTPUT"
-            echo "engine=true" >> "$GITHUB_OUTPUT"
-            echo "fuzz=true" >> "$GITHUB_OUTPUT"
-            echo "fuzz_packages=all" >> "$GITHUB_OUTPUT"
+            {
+              echo "go=true"
+              echo "engine=true"
+              echo "fuzz=true"
+              echo "fuzz_packages=all"
+            } >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -76,7 +78,7 @@ jobs:
                 ;;
             esac
             case "$file" in
-              compiler/*|regex/*|internal/*|go.mod|go.sum|.github/workflows/ci.yml|scripts/perf_gate.sh)
+              compiler/*|regex/*|internal/*|go.mod|go.sum|.github/workflows/ci.yml|scripts/perf_gate.sh|scripts/perf_gate_checks.py|scripts/test_perf_gate_checks.py)
                 ENGINE_CHANGED=true
                 ;;
             esac
@@ -127,10 +129,12 @@ jobs:
             FUZZ_PKGS="all"
           fi
 
-          echo "go=$GO_CHANGED" >> "$GITHUB_OUTPUT"
-          echo "engine=$ENGINE_CHANGED" >> "$GITHUB_OUTPUT"
-          echo "fuzz=$FUZZ_CHANGED" >> "$GITHUB_OUTPUT"
-          echo "fuzz_packages=${FUZZ_PKGS:-all}" >> "$GITHUB_OUTPUT"
+          {
+            echo "go=$GO_CHANGED"
+            echo "engine=$ENGINE_CHANGED"
+            echo "fuzz=$FUZZ_CHANGED"
+            echo "fuzz_packages=${FUZZ_PKGS:-all}"
+          } >> "$GITHUB_OUTPUT"
 
   lint:
     name: Lint
@@ -162,10 +166,11 @@ jobs:
 
       - name: Install lint tools
         run: |
-          export PATH="$(go env GOPATH)/bin:$PATH"
+          go_bin="$(go env GOPATH)/bin"
+          export PATH="$go_bin:$PATH"
           command -v golangci-lint >/dev/null || go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
           command -v goimports >/dev/null || go install golang.org/x/tools/cmd/goimports@v0.52.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          echo "$go_bin" >> "$GITHUB_PATH"
 
       - name: Run golangci-lint
         run: golangci-lint run
@@ -408,9 +413,13 @@ jobs:
 
       - name: Install benchstat
         run: |
-          export PATH="$(go env GOPATH)/bin:$PATH"
+          go_bin="$(go env GOPATH)/bin"
+          export PATH="$go_bin:$PATH"
           command -v benchstat >/dev/null || go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261117185222-4febdb082b2c
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          echo "$go_bin" >> "$GITHUB_PATH"
+
+      - name: Test performance gate checks
+        run: python3 -B -m unittest discover -s scripts -p test_perf_gate_checks.py
 
       - name: Run performance regression gate
         run: |
@@ -420,7 +429,16 @@ jobs:
           elif [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
             BASE_SHA="${{ github.event.before }}"
           fi
-          ./scripts/perf_gate.sh ${BASE_SHA:+--base "$BASE_SHA"} --benchtime 100ms --count 6
+          ./scripts/perf_gate.sh ${BASE_SHA:+--base "$BASE_SHA"} --benchtime 100ms --count 6 \
+            --results-dir "$RUNNER_TEMP/go-yara-perf"
+
+      - name: Upload performance gate results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: performance-gate-results
+          path: ${{ runner.temp }}/go-yara-perf/
+          if-no-files-found: ignore
 
   security:
     name: Security Scan
@@ -446,10 +464,11 @@ jobs:
 
       - name: Install security tools
         run: |
-          export PATH="$(go env GOPATH)/bin:$PATH"
+          go_bin="$(go env GOPATH)/bin"
+          export PATH="$go_bin:$PATH"
           command -v gosec >/dev/null || go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
           command -v govulncheck >/dev/null || go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          echo "$go_bin" >> "$GITHUB_PATH"
 
       - name: Run security scan (gosec)
         run: gosec -exclude=G115,G204,G304,G703 ./...

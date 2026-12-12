@@ -12,6 +12,7 @@ import (
 type CompiledRule struct {
 	nativePE          bool
 	nativePCAP        bool
+	streamCountOnly   bool
 	moduleSchemas     map[string]*ModuleSchema
 	moduleAccessNames []string
 	moduleIterations  []moduleIterationPlan
