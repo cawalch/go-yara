@@ -503,3 +503,41 @@ func TestSearch16RootRunParity(t *testing.T) {
 		}
 	}
 }
+
+func TestRootLaneSearchBoundaryParity(t *testing.T) {
+	ac := newacAutomaton()
+	for _, pattern := range []string{"ab", "aba", "ba"} {
+		if err := ac.AddString(pattern, []byte(pattern), false, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ac.Compile(); err != nil {
+		t.Fatal(err)
+	}
+	if len(ac.transitions16) == 0 || len(ac.rootLanes) != 2 {
+		t.Fatal("expected a two-lane flat automaton")
+	}
+	ac.teddy = nil
+	for _, hits := range []int{4, 5} {
+		for _, offset := range []int{63, 64, 65, 127, 128, 129, 255, 256, 257} {
+			data := bytes.Repeat([]byte("."), 512)
+			copy(data, strings.Repeat("a", hits))
+			copy(data[offset:], "ababa")
+			copy(data[len(data)-3:], "aba")
+			for _, limit := range []int{1, 3, 100} {
+				var got, want []acMatch
+				searchTable(ac, ac.transitions16, data, func(m acMatch) bool { got = append(got, m); return len(got) < limit })
+				var state uint16
+				for i, b := range data {
+					state = ac.transitions16[state][b]
+					if ac.hasOutput[state] && !ac.yieldMatches(int32(state), i, func(m acMatch) bool { want = append(want, m); return len(want) < limit }) {
+						break
+					}
+				}
+				if !slices.Equal(got, want) {
+					t.Fatalf("hits=%d offset=%d limit=%d: got %v, want %v", hits, offset, limit, got, want)
+				}
+			}
+		}
+	}
+}
