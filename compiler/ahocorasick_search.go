@@ -750,18 +750,16 @@ func searchTable[S ~uint16 | ~int32](ac *acAutomaton, trans [][256]S, data []byt
 		return
 	}
 
-	if rootHasNoOutput && len(data) > 256 {
-		if len(ac.rootLanes) > 0 && len(ac.rootLanes) <= maxSparseRootTransitions {
-			// Keep the 1-in-16 density cutoff, but spend less of a short
-			// record sampling bytes that the lane cursor can skip.
-			if !denseRootSample(rootTransitions, data[:64], 4) {
-				searchTableRootLanes(ac, trans, data, yield)
-				return
-			}
-		} else if len(data) >= 512 && !rootRowIsDense(rootTransitions, data) {
-			searchTableSparseScalar(ac, trans, data, yield)
-			return
-		}
+	// Keep the 1-in-16 density cutoff, but spend less of a short
+	// record sampling bytes that the lane cursor can skip.
+	useLanes := len(ac.rootLanes) > 0 && len(ac.rootLanes) <= maxSparseRootTransitions
+	if rootHasNoOutput && len(data) > 256 && useLanes && !denseRootSample(rootTransitions, data[:64], 4) {
+		searchTableRootLanes(ac, trans, data, yield)
+		return
+	}
+	if rootHasNoOutput && len(data) >= 512 && !useLanes && !rootRowIsDense(rootTransitions, data) {
+		searchTableSparseScalar(ac, trans, data, yield)
+		return
 	}
 
 	var currentState S
