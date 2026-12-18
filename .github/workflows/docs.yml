@@ -60,7 +60,12 @@ jobs:
           docker run --rm --init --ipc=host --env CI=true \
             --volume "$PWD:/work" --workdir /work \
             "mcr.microsoft.com/playwright:v${playwright_version}-noble" \
-            xvfb-run -a npm run test-playground
+            sh -ec '
+              # The playground unit tests and Playwright web server require Python.
+              apt-get update -qq
+              apt-get install -y --no-install-recommends python3
+              exec xvfb-run -a npm run test-playground
+            '
       - name: Check external links before publication
         if: github.event_name != 'pull_request'
         run: npm run check-external --prefix site
