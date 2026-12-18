@@ -16,11 +16,15 @@ func rootRowIsDense[S ~uint16 | ~int32](rootTransitions *[256]S, data []byte) bo
 	if len(sample) > 256 {
 		sample = sample[:256]
 	}
+	return denseRootSample(rootTransitions, sample, 16)
+}
+
+func denseRootSample[S ~uint16 | ~int32](rootTransitions *[256]S, sample []byte, limit int) bool {
 	hits := 0
 	for _, b := range sample {
 		if rootTransitions[b] != 0 {
 			hits++
-			if hits > 16 {
+			if hits > limit {
 				return true
 			}
 		}
@@ -746,12 +750,14 @@ func searchTable[S ~uint16 | ~int32](ac *acAutomaton, trans [][256]S, data []byt
 		return
 	}
 
-	if rootHasNoOutput && len(data) > 256 && len(ac.rootLanes) > 0 && len(ac.rootLanes) <= maxSparseRootTransitions && !rootRowIsDense(rootTransitions, data) {
+	// Keep the 1-in-16 density cutoff, but spend less of a short
+	// record sampling bytes that the lane cursor can skip.
+	useLanes := len(ac.rootLanes) > 0 && len(ac.rootLanes) <= maxSparseRootTransitions
+	if rootHasNoOutput && len(data) > 256 && useLanes && !denseRootSample(rootTransitions, data[:64], 4) {
 		searchTableRootLanes(ac, trans, data, yield)
 		return
 	}
-
-	if rootHasNoOutput && len(data) >= 512 && !rootRowIsDense(rootTransitions, data) {
+	if rootHasNoOutput && len(data) >= 512 && !useLanes && !rootRowIsDense(rootTransitions, data) {
 		searchTableSparseScalar(ac, trans, data, yield)
 		return
 	}
@@ -855,8 +861,10 @@ func searchTableRootLanes[S ~uint16 | ~int32](ac *acAutomaton, trans [][256]S, d
 			if candidate < 0 {
 				return
 			}
+			// A nearby candidate warrants one short linear run. Resume
+			// skipping promptly after a cluster such as a JSON header.
 			if candidate-i < 64 {
-				linearUntil = candidate + 256
+				linearUntil = candidate + 64
 			}
 			i = candidate
 		}
