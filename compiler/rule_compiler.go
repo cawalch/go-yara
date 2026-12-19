@@ -495,6 +495,12 @@ func (e *RuleCompileError) Unwrap() error {
 
 // CompileProgram compiles a complete YARA program (multiple rules)
 func (rc *ruleCompiler) CompileProgram(program *ast.Program) ([]*CompiledRule, error) {
+	return rc.compileProgramFrom(program, nil)
+}
+
+// compileProgramFrom reuses successful rules from the preceding recovery
+// pass. On a recoverable error the partial result stays local to codegen.
+func (rc *ruleCompiler) compileProgramFrom(program *ast.Program, previous []*CompiledRule) ([]*CompiledRule, error) {
 	compiledRules := make([]*CompiledRule, 0, len(program.Rules))
 	rc.externalNames = rc.externalNames[:0]
 	rc.globalNames = rc.globalNames[:0]
@@ -513,7 +519,7 @@ func (rc *ruleCompiler) CompileProgram(program *ast.Program) ([]*CompiledRule, e
 	}
 
 	// Build rule index map for resolving rule references
-	ruleIndexMap := make(map[string]int)
+	ruleIndexMap := make(map[string]int, len(program.Rules))
 	for i, rule := range program.Rules {
 		ruleIndexMap[rule.Name] = i
 	}
@@ -523,12 +529,17 @@ func (rc *ruleCompiler) CompileProgram(program *ast.Program) ([]*CompiledRule, e
 
 	dependencies := semantic.RuleDependencies(program)
 	var ruleErrs []error
-	for _, rule := range program.Rules {
+	for i, rule := range program.Rules {
+		if i < len(previous) && rc.canReuseRule(previous[i], rule, dependencies[rule.Name]) {
+			compiledRules = append(compiledRules, previous[i])
+			rc.ruleIndex++
+			continue
+		}
 		compiledRule, err := rc.CompileRule(rule)
 		if err != nil {
 			ruleErr := &RuleCompileError{Rule: rule.Name, Err: err}
 			if rc.ignoreInvalid {
-				return nil, ruleErr
+				return compiledRules, ruleErr
 			}
 			ruleErrs = append(ruleErrs, ruleErr)
 			continue
@@ -541,6 +552,27 @@ func (rc *ruleCompiler) CompileProgram(program *ast.Program) ([]*CompiledRule, e
 	}
 
 	return compiledRules, nil
+}
+
+// Filtering only removes rules, so an unchanged index guarantees that all
+// earlier slots are stable. Forward references may have shifted. The first
+// pass also names anonymous strings and folds conditions in place, so rebuild
+// rules whose anonymous declarations or dependency lists changed.
+func (rc *ruleCompiler) canReuseRule(prev *CompiledRule, rule *ast.Rule, deps []string) bool {
+	if prev.Name != rule.Name || len(prev.AnonymousStrings) != 0 || !slices.Equal(prev.dependencies, deps) {
+		return false
+	}
+	// Offset extraction precedes folding. A discarded branch can expose a
+	// fixed offset on retry even when the rule's dependencies are unchanged.
+	if !prev.FastScanSafe && !maps.Equal(prev.fixedOffsets, deriveFixedOffsets(rule)) {
+		return false
+	}
+	for _, name := range deps {
+		if rc.conditionCompiler.ruleIndexMap[name] >= prev.Index {
+			return false
+		}
+	}
+	return true
 }
 
 // registerExternalVariable registers an external variable with the condition compiler

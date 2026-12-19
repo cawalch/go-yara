@@ -657,7 +657,7 @@ func (c *Compiler) compileCodeGenWithContext(ctx context.Context, program *ast.P
 		c.generator = generator
 
 		var err error
-		compiledRules, err = c.generator.CompileProgram(program)
+		compiledRules, err = generator.compileProgramFrom(program, compiledRules)
 		if err == nil {
 			break
 		}

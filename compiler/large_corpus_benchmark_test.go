@@ -384,3 +384,23 @@ func TestLargeCorpusEquivalence(t *testing.T) {
 		t.Errorf("roundtrip matching rules count mismatch: got %d, want %d", len(rtHitRes.MatchedRules), len(hitRes.MatchedRules))
 	}
 }
+
+func BenchmarkResilientCodegen(b *testing.B) {
+	var source strings.Builder
+	source.WriteString(generateLargeBenchmarkCorpus(256))
+	for i := range 8 {
+		fmt.Fprintf(&source, "\nrule invalid_%d { strings: $a = { 41 [1] [2] 42 } condition: $a }\n", i)
+	}
+	input := source.String()
+	b.ReportAllocs()
+	for b.Loop() {
+		c := NewCompiler(WithIgnoreInvalidRules(true))
+		p, err := c.CompileSourceWithContext(b.Context(), input)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if p.GetRuleCount() != 256 || len(c.GetIgnoredRules()) != 8 || c.GetIgnoredRules()[0].Phase != "codegen" {
+			b.Fatal("unexpected recovery results")
+		}
+	}
+}

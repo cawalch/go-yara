@@ -15,6 +15,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Changed
 
+* With `WithIgnoreInvalidRules(true)`, code generation reuses previously compiled
+  rules when their positions and references remain valid after an error.
 * Buffer scans with `WithoutRuleResults()` can skip noncandidate rules when pruning and
   hooks permit. Reader scans reserve span storage in batches for dense matches.
 * `ScanReader` builds match records after evaluating rules. If you enable `WithReportedMatchesOnly()`,
