@@ -47,7 +47,8 @@ func parseHexTokensDepth(hexStr string, depth int) ([]HexPatternToken, error) {
 	if depth > maxHexParseDepth {
 		return nil, errors.New("hex pattern nesting depth exceeded")
 	}
-	tokens := make([]HexPatternToken, 0, max(4, len(hexStr)/3))
+	// N space-separated bytes occupy 3*N-1 characters after trimming.
+	tokens := make([]HexPatternToken, 0, max(4, (len(hexStr)+1)/3))
 	i := 0
 	for i < len(hexStr) {
 		var err error
