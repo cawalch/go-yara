@@ -10,6 +10,12 @@ import ArchitectureDiagram from '../../components/ArchitectureDiagram.astro';
 
 <p>These docs describe <a href={`https://github.com/cawalch/go-yara/releases/tag/${release.version}`}>{release.version}</a>, released on {release.date}. It requires Go {release.goVersion} or later.</p>
 
+## Upgrade to v0.13.0
+
+From v0.12.0, keep your existing format-22 caches. Recompile rules that use [named rule sets](/go-yara/compatibility/#supported-rule-features). If you use tolerant compilation, compare the ignored rules before and after the upgrade. Some conditions that previously failed to compile can now produce matches.
+
+For high-volume scans that need only public rule names, reuse a destination slice with `scanner.AppendMatchingRuleNames(names[:0], data)`. Keep the returned slice, since the method can grow it.
+
 ## Upgrade to v0.12.0
 
 **Recompile rules from source before switching traffic to v0.12.0.** Loading an older cache preserves the old behavior of `#a in (min..max)`, even when the new reader accepts the file.

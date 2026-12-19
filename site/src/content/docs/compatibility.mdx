@@ -36,6 +36,8 @@ Rules can combine text, hex patterns with wildcards and jumps, regular expressio
 
 <p>Check <a href={`https://github.com/cawalch/go-yara/blob/${release.version}/docs/pe-module.md`}>PE module coverage</a> if your rules inspect imports or signatures. Unsupported features include delayed imports, flagged import queries, single-argument or mixed regex calls to <code>pe.imports</code>, <code>signatures[i].valid_on(timestamp)</code>, and <code>signatures[i].file_digest</code>.</p>
 
+Starting with v0.13.0, `2 of (alpha, beta, gamma)` succeeds when at least two named rules match. Private rules count too. You can also use `any`, `all`, `none`, integer expressions, or percentages. Use explicit rule names and keep them separate from string identifiers. Rule-name wildcards and positional constraints on rule sets are unsupported.
+
 ### Text, hex, and regex example
 
 This input puts the same bytes under three kinds of rules. The text rule requires two whole-word occurrences ignoring case; the hex rule requires a fixed three-byte gap after `MZ`; the regex rule requires a two-digit ID in a specific range.
