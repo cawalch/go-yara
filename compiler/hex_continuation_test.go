@@ -204,3 +204,39 @@ func TestHexSingleJumpMaximumInt(t *testing.T) {
 		checkHexContinuationParity(t, &scratch, tokens, []byte("AB"), nil, 0)
 	}
 }
+
+func TestHexDelayedFailureCacheReuse(t *testing.T) {
+	tokens := repeatedFailureTokens(2)
+	var scratch hexMatchScratch
+	data := bytes.Repeat([]byte{'A'}, 20)
+	checkHexContinuationParity(t, &scratch, tokens, data[:3], nil, 0)
+	if scratch.failed != nil {
+		t.Fatal("short search allocated a failure cache")
+	}
+	checkHexContinuationParity(t, &scratch, tokens, data, nil, 0)
+	if len(scratch.failed) == 0 {
+		t.Fatal("long search did not cache failures")
+	}
+	// Identical token pointers and positions can succeed on the next input.
+	// Exercise duplicate end offsets and early stops on both sides of activation.
+	data[3], data[14] = 'B', 'B'
+	for _, stop := range []int{1, 3, 0} {
+		checkHexContinuationParity(t, &scratch, tokens, data, nil, stop)
+	}
+}
+
+func BenchmarkHexShortBranchMiss(b *testing.B) {
+	pattern, err := newStringCompiler().parseHexPattern(`{ 41 ( 42 | 43 ) [0-8] 44 }`)
+	if err != nil {
+		b.Fatal(err)
+	}
+	data := []byte("AXXXXXXXXXXX")
+	var scratch hexMatchScratch
+	b.ReportAllocs()
+	for b.Loop() {
+		scratch.matchEach(pattern.Tokens, data, 0, nil, func(int) bool {
+			b.Fatal("unexpected match")
+			return false
+		})
+	}
+}
