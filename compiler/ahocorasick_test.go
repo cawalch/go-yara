@@ -541,3 +541,31 @@ func TestRootLaneSearchBoundaryParity(t *testing.T) {
 		}
 	}
 }
+
+func TestRootChildClonePrediction(t *testing.T) {
+	for _, tc := range []struct {
+		root  string
+		flags regex.Flags
+		want  bool
+	}{
+		{"a", 0, true},
+		{"a", regex.FlagsNoCase, false},
+		{"x", 0, false},
+	} {
+		ac := newacAutomaton()
+		if err := ac.AddStringWithFlags("$pair", []byte("xa"), false, false, regex.FlagsNoCase); err != nil {
+			t.Fatal(err)
+		}
+		if err := ac.AddStringWithFlags("$root", []byte(tc.root), false, false, tc.flags); err != nil {
+			t.Fatal(err)
+		}
+		original := len(ac.trieStates)
+		predicted := ac.needsRootChildClone()
+		if err := ac.Compile(); err != nil {
+			t.Fatal(err)
+		}
+		if predicted != tc.want || (ac.stateCount > original) != tc.want {
+			t.Fatalf("root %q flags %v: predicted clone %t, states %d -> %d, want clone %t", tc.root, tc.flags, predicted, original, ac.stateCount, tc.want)
+		}
+	}
+}

@@ -17,10 +17,13 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 * With `WithIgnoreInvalidRules(true)`, code generation reuses previously compiled
   rules when their positions and references remain valid after an error.
+* Large Aho-Corasick tables with broad byte alphabets share transition blocks
+  across states, reducing memory usage during compilation and cache loading.
 * Buffer scans with `WithoutRuleResults()` can skip noncandidate rules when pruning and
   hooks permit. Reader scans reserve span storage in batches for dense matches.
 * Hex searches skip impossible starting bytes for leading alternatives with literal
-  prefixes.
+  prefixes. Compilation and cache loading avoid copying large transition tables when
+  the first two trie levels already require extra states.
 * `ScanReader` builds match records after evaluating rules. If you enable `WithReportedMatchesOnly()`,
   it allocates records only for reported rules. ([#777](https://github.com/cawalch/go-yara/pull/777))
 * `MatchesReader` and `ScanReader` with `WithoutMatches()` can keep per-string totals across windows

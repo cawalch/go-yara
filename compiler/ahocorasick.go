@@ -46,6 +46,7 @@ type acAutomaton struct {
 	// Uncompressed transition rows use 16-bit entries for up to 65,536 states.
 	transitions16 [][256]uint16
 	transitions32 [][256]int32
+	blocked       *blockedTransitions
 
 	// Byte-equivalence-class compressed transition tables when classShift > 0.
 	// classRoot retains the expanded 256-entry root row so root misses need no
@@ -432,6 +433,7 @@ func (ac *acAutomaton) compileTrie() error {
 
 	ac.transitions16 = nil
 	ac.transitions32 = nil
+	ac.blocked = nil
 	ac.flatClass16 = nil
 	ac.flatClass32 = nil
 	ac.classRoot16 = nil
@@ -555,6 +557,13 @@ func (b *sparseBuildState) appendClonedOutput() {
 //nolint:revive // argument-limit: internal builder helper
 func (ac *acAutomaton) emitSparseTables(b *sparseBuildState, classMap [256]byte, classRep [256]byte, numClasses int) {
 	origNumStates := b.numStates
+	// Limit direct rows to 32 MiB and at most a quarter of the original
+	// states. Preserve class compression and the sparse-root skip loops.
+	const directRows = 1 << 15
+	if numClasses > 128 && origNumStates > 4*directRows && len(ac.rootLanes) > maxSparseRootTransitions {
+		ac.blocked = buildBlockedTransitions(b, directRows)
+		return
+	}
 	if numClasses > 128 || origNumStates <= 16384 {
 		if origNumStates <= 65536 {
 			if table16, ok := buildSparseFlatTable[uint16](b); ok {
@@ -747,10 +756,37 @@ func fillSparseClassDAG[S ~uint16 | ~int32](
 	return flat, len(failures), true
 }
 
+// At depth two the failure target is the root transition for the edge
+// byte. Two edges to the same child with different targets guarantee a
+// clone. Detect this before allocating a large table so the first clone
+// doesn't force a copy of the entire table.
+func (ac *acAutomaton) needsRootChildClone() bool {
+	for _, state := range ac.trieRoot {
+		if state < 0 {
+			continue
+		}
+		var children [256]int32
+		for e := ac.trieStates[state].firstEdge; e != -1; e = ac.trieEdges[e].next {
+			edge := ac.trieEdges[e]
+			other := flipASCIICase(edge.b)
+			if children[other] == edge.to && ac.trieRoot[other] != ac.trieRoot[edge.b] {
+				return true
+			}
+			children[edge.b] = edge.to
+		}
+	}
+	return false
+}
+
 func buildSparseFlatTable[S ~uint16 | ~int32](b *sparseBuildState) ([][256]S, bool) {
 	ac := b.ac
 	origNumStates := b.numStates
-	table := make([][256]S, origNumStates)
+	capacity := origNumStates
+	if origNumStates > math.MaxUint16+1 && ac.needsRootChildClone() {
+		// Reserve one large-slice growth step. Further clones grow normally.
+		capacity += min(origNumStates/4, maxTableStates[S]()-origNumStates)
+	}
+	table := make([][256]S, origNumStates, capacity)
 	for byteVal := range 256 {
 		target := max(ac.trieRoot[byteVal], 0)
 		//checkednarrow:ignore target is in [0, origNumStates) and S is uint16 only when origNumStates <= 65536
@@ -1053,7 +1089,7 @@ func (ac *acAutomaton) Validate() error {
 			return ac.buildErr
 		}
 	}
-	hasFlatTable := len(ac.transitions16) > 0 || len(ac.transitions32) > 0 ||
+	hasFlatTable := ac.blocked != nil || len(ac.transitions16) > 0 || len(ac.transitions32) > 0 ||
 		len(ac.flatClass16) > 0 || len(ac.flatClass32) > 0
 	hasConstructionStates := len(ac.trieStates) > 0
 	// Deferred automatons hold pattern metadata before their first local
@@ -1105,6 +1141,7 @@ func (ac *acAutomaton) Clone() *acAutomaton {
 		teddyGate:     ac.teddyGate,
 		transitions16: slices.Clone(ac.transitions16),
 		transitions32: slices.Clone(ac.transitions32),
+		blocked:       ac.blocked.clone(),
 		classMap:      ac.classMap,
 		classShift:    ac.classShift,
 		classCount:    ac.classCount,
@@ -1218,6 +1255,8 @@ func (ac *acAutomaton) EstimateMemoryUsage() int {
 		stateMemory += len(ac.flatClass32)*4 + 256*4
 	case len(ac.transitions16) > 0:
 		stateMemory += len(ac.transitions16) * 256 * 2
+	case ac.blocked != nil:
+		stateMemory += len(ac.blocked.rows)*72 + len(ac.blocked.blocks)*4
 	case len(ac.transitions32) > 0:
 		stateMemory += len(ac.transitions32) * 256 * 4
 	}
@@ -1261,6 +1300,7 @@ func (ac *acAutomaton) Reset() {
 	ac.StringCount = 0
 	ac.transitions16 = nil
 	ac.transitions32 = nil
+	ac.blocked = nil
 	ac.classMap = [256]byte{}
 	ac.classShift = 0
 	ac.classCount = 0

@@ -222,6 +222,16 @@ func compactPrefilterMatchesAbsent(data []byte, gate *compactPrefilter) bool {
 	if len(ac.flatClass32) > 0 {
 		return compactPrefilterRejectsClassTable(data, gate, ac.classRoot32, ac.flatClass32)
 	}
+	if ac.blocked != nil {
+		var state int32
+		for _, b := range data {
+			state = ac.blocked.next(state, b)
+			if gate.accepting[state] {
+				return false
+			}
+		}
+		return true
+	}
 	if len(ac.transitions32) > 0 {
 		return compactPrefilterRejectsTable(data, gate, ac.transitions32)
 	}
