@@ -82,12 +82,13 @@ The method `scanner.Matches(data)` returns a boolean; the field `result.Matches`
 | Call or field | Question it answers |
 | --- | --- |
 | `scanner.Matches(data)` | Did any reportable rule match? |
+| `scanner.AppendMatchingRuleNames(dst, data)` (v0.13.0+) | Append public names in program order. Pass `dst[:0]` to reuse storage. |
 | `scanner.MatchingRules(data)` | Which rules matched? Returns rule records without the all-rules outcome map. |
 | `result.MatchedRules` | Which rules matched in this detailed scan? |
 | `result.RuleResults[name]` | What was this evaluated rule's condition result? Use the map's presence check to distinguish absent entries from `false`. |
 | `result.Matches[rule][pattern]` | Where did this pattern occur, even if its rule condition was false? |
 
-Choose one scan method for the output your caller needs. The example calls all three to compare their contracts, so it performs three scans. Both rules find `hello`, but only `present` satisfies its condition. `WithMatchData(2)` copies just `he`; the occurrence's full length remains five bytes.
+Choose one scan method for the output your caller needs. The example compares `Matches`, `MatchingRules`, and `Scan`, so it performs three scans. Both rules find `hello`, but only `present` satisfies its condition. `WithMatchData(2)` copies just `he`; the occurrence's full length remains five bytes.
 
 <details>
 <summary>Complete Go example: read rule outcomes, byte offsets, and copied match data</summary>
@@ -99,6 +100,8 @@ Choose one scan method for the output your caller needs. The example calls all t
 <Code code={resultsExampleOutput} lang="text" title="Output" />
 
 `WithMatchData` and `WithMatchContext` opt into copied matched bytes and surrounding bytes. They can expose sensitive input and increase result size. Their per-match byte limits do not cap the number of occurrences. For structured capture fields, use [evidence extraction](#credential-evidence-and-validation).
+
+In v0.13.0, small matched bytes and context slices can share a block of up to 32 KiB. Retaining one slice keeps the block alive. If you keep a few fields long after discarding a dense result, copy those fields with `bytes.Clone`.
 
 Use a byte-slice, regular-file, or block scan to collect surrounding bytes with `WithMatchContext`. Reader scans collect the matched bytes with `WithMatchData` when the limit is positive. Set the limit to zero to report offsets and lengths with empty `Match.MatchedData`.
 

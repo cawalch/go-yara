@@ -25,7 +25,7 @@
       "cli",
       "releases"
     ],
-    "notes": "Reviewed all nine pages against v0.8.1. Updated performance prose, telemetry example, and diagram for exclusive phase timers, per-pattern profiles and candidate availability, success-only completion after final counters, per-rule loop iterations, boolean/rule-list accounting, and accumulated-block accounting. The nine-page layout, Go requirement, CLI, format 7 with readers 4\u20137, modules, evidence extraction, semantic checks, memory bounds, and engine comparison contracts remain unchanged. Historical benchmark figures and the dated Wasm spike retain v0.8.0 attribution. Displayed Go/CLI examples pass against v0.8.1 and HEAD; the playground is built from v0.8.1."
+    "notes": "Reviewed all nine pages against v0.8.1. Updated performance prose, telemetry example, and diagram for exclusive phase timers, per-pattern profiles and candidate availability, success-only completion after final counters, per-rule loop iterations, boolean/rule-list accounting, and accumulated-block accounting. The nine-page layout, Go requirement, CLI, format 7 with readers 4–7, modules, evidence extraction, semantic checks, memory bounds, and engine comparison contracts remain unchanged. Historical benchmark figures and the dated Wasm spike retain v0.8.0 attribution. Displayed Go/CLI examples pass against v0.8.1 and HEAD; the playground is built from v0.8.1."
   },
   "v0.8.2": {
     "pages": [
@@ -39,7 +39,7 @@
       "cli",
       "releases"
     ],
-    "notes": "Reviewed all nine pages against v0.8.2. Updated input scanning, performance, compatibility, and index documentation for constant-memory streaming scan (ScanReader) with full condition evaluation and early-exit boolean scan (MatchesReader). The Go requirement, CLI, format 7 with readers 4\u20137, modules, evidence extraction, and engine comparison contracts remain unchanged."
+    "notes": "Reviewed all nine pages against v0.8.2. Updated input scanning, performance, compatibility, and index documentation for constant-memory streaming scan (ScanReader) with full condition evaluation and early-exit boolean scan (MatchesReader). The Go requirement, CLI, format 7 with readers 4–7, modules, evidence extraction, and engine comparison contracts remain unchanged."
   },
   "v0.9.0": {
     "pages": [
@@ -124,5 +124,19 @@
       "releases"
     ],
     "notes": "Reviewed all nine pages for v0.12.0. Updated the tagged CLI install and literal-occurrence flag, packet capture examples, regular-file and reader semantics, hook timing, and compatibility notes. The quickstart still uses a tagged dependency and a versioned playground. Prior benchmark measurements retain their original versions. The release writes format 22, reads formats 4–22, and retains the Go 1.27.0 minimum."
+  },
+  "v0.13.0": {
+    "pages": [
+      "index",
+      "quickstart",
+      "installation",
+      "scanning",
+      "compatibility",
+      "modules",
+      "performance",
+      "cli",
+      "releases"
+    ],
+    "notes": "Reviewed the nine pages for v0.13.0. Updated named rule quantifiers, scanner result ownership and name reuse, transition storage, Boolean regex searches and upgrade guidance. Checked versioned installation, CLI help, playground and module references. Historical comparison and benchmark versions remain explicit. Go 1.27.0 and format 22 remain unchanged."
   }
 }

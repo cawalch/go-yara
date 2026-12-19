@@ -5,6 +5,17 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [v0.13.0] - 2026-12-18
+
+### Upgrade notes
+
+* Go 1.27.0 remains the minimum. The compiler writes format 22 and reads
+  formats 4–22. Existing v0.12.0 caches can be reused. Recompile from source
+  to use the new rule-set syntax.
+* For a reproducible workload, see the [Linux amd64 Forge run](https://github.com/cawalch/go-yara/actions/runs/50441823851).
+  The compiler accepted 11,796 of 11,853 rules and reported 57 ignored rules.
+  The scan fixture contains no matches, so measure positive inputs separately.
+
 ### Added
 
 * Conditions can count named rules with `any`, `all`, `none`, integer expressions,
@@ -508,4 +519,5 @@ Measurements compare individual changes with their preceding commits, not v0.8.2
 * Aho-Corasick literal automaton and Thompson VM regex engine.
 * Zero CGO dependencies.
 
-[Unreleased]: https://github.com/cawalch/go-yara/compare/v0.12.0...main
+[Unreleased]: https://github.com/cawalch/go-yara/compare/v0.13.0...main
+[v0.13.0]: https://github.com/cawalch/go-yara/compare/v0.12.0...v0.13.0

@@ -5,7 +5,7 @@ unicast DNS exchanges, and TLS certificate-name evidence in a capture.
 [Compare an update rule revision](#review-an-update-detection-rule) using two
 synthetic captures. The docs site runs the same rules in a local Wasm worker.
 
-Run the CLI commands from a go-yara v0.12.0 source checkout to use the bundled
+Run the CLI commands from a go-yara v0.13.0 source checkout to use the bundled
 rules and captures. The TLS examples use synthetic PcapNG fixtures from the
 pinned go-pcap dependency.
 

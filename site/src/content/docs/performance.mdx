@@ -27,7 +27,7 @@ The engine selects different paths for different patterns; every scan does not r
 
 Text patterns and eligible regex or hex atoms share an Aho–Corasick automaton. The algorithm searches multiple literals in one pass, with work proportional to the input length plus reported occurrences. This bound applies to the literal-search stage; pattern verification, condition evaluation, and result construction have separate costs. The original algorithm is described by [Aho and Corasick (1975)](#references).
 
-go-yara resolves missing automaton transitions during compilation. Scanning then uses a direct table lookup instead of walking failure links for each missing edge. Flattened tables use 16-bit state indices when the automaton has at most 65,536 states, and 32-bit indices otherwise. Dense tables reduce transition work but consume memory as the automaton grows; cache locality still matters for large rule sets.
+go-yara resolves missing automaton transitions during compilation. Each lookup takes a bounded number of steps. Starting with v0.13.0, large automata with broad alphabets keep direct rows for shallow states. Deeper states store one transition inline and share blocks of fallback transitions. Flattened tables use 16-bit state indices when the automaton has at most 65,536 states, and 32-bit indices otherwise. Dense tables reduce transition work but consume memory as the automaton grows; cache locality still matters for large rule sets.
 
 The <a href={source('compiler/ahocorasick.go')}>automaton implementation</a> also skips runs of bytes that cannot begin a pattern when the root has a small set of possible starting bytes. The <a href={source('compiler/shared_pattern_automaton.go')}>shared-pattern builder</a> connects candidates to the rules and verifiers that need them.
 
@@ -35,7 +35,7 @@ The <a href={source('compiler/ahocorasick.go')}>automaton implementation</a> als
 
 The compiler looks for literal fragments that a matching regex or hex pattern must contain. Atom selection scores candidate fragments and tracks their possible offsets within the pattern. Alternatives require a complete cover: omitting a branch from the prefilter could miss a valid match. When no safe cover exists, the engine retains a more general matching path.
 
-For eligible regexes, first-byte sets, literal suffixes before an atom, and repetition bounds narrow the candidate start positions before verification. Fixed-width byte-set sequences have a specialized verifier. General expressions use a Thompson-style NFA virtual machine, which tracks active states rather than recursively exploring backtracking paths. See [Thompson (1968)](#references) for the algorithmic basis.
+For eligible regexes, first-byte sets, literal suffixes before an atom, and repetition bounds narrow the candidate start positions before verification. Fixed-width byte-set sequences have a specialized verifier. General expressions use a Thompson-style NFA virtual machine, which tracks active states rather than recursively exploring backtracking paths. For Boolean searches in v0.13.0, eligible programs up to 64 bytes can track active instructions in a single 64-bit mask on inputs of at least 256 bytes. Searches that return positions use the ordered VM. See [Thompson (1968)](#references) for the algorithmic basis.
 
 That design does not give every full scan a linear-time bound. Many candidate starts, broad verification windows, and large numbers of reported occurrences can still be expensive. A short common atom may save little work on repetitive data.
 
