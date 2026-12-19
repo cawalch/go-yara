@@ -37,10 +37,10 @@ func (s *Scanner) useStreamCounts(rule *CompiledRule) bool {
 
 // Count only settled matches after per-window normalization, including
 // when the reader stops early.
-func (window streamMatchWindow) ownedTextCount(spans []matchSpan) int64 {
-	var count int64
+func (window streamMatchWindow) ownedSpanCount(spans []matchSpan, horizon int) int {
+	var count int
 	for _, span := range spans {
-		if window.owns(span, -1) {
+		if window.owns(span, horizon) {
 			count++
 		}
 	}

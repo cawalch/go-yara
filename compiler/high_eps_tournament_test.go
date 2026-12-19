@@ -152,6 +152,37 @@ func BenchmarkHighEPSSelectivity(b *testing.B) {
 	}
 }
 
+func BenchmarkHighEPSCompactScan10K(b *testing.B) {
+	const (
+		portfolio  = "mixed"
+		ruleCount  = 10_000
+		eventSize  = 1_024
+		eventCount = 1_024
+	)
+	program, err := NewCompiler().CompileSource(highEPSRuleSource(portfolio, ruleCount))
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, traffic := range []string{"clean", "sparse", "dense", "near_miss"} {
+		b.Run(traffic, func(b *testing.B) {
+			events := highEPSPortfolioEvents(portfolio, ruleCount, eventSize, eventCount, traffic)
+			scanner := NewScanner(program, WithFastScan(), WithReportedMatchesOnly(), WithoutRuleResults())
+			defer scanner.Close()
+			b.ReportAllocs()
+			b.SetBytes(eventSize)
+			index := 0
+			for b.Loop() {
+				result, err := scanner.Scan(events[index%eventCount])
+				if err != nil {
+					b.Fatal(err)
+				}
+				highEPSResultSink = result
+				index++
+			}
+		})
+	}
+}
+
 func BenchmarkHighEPSMatchingRulesSelectivity(b *testing.B) {
 	const ruleCount = 10_000
 	for _, portfolio := range []string{"literal", "regex", "mixed"} {

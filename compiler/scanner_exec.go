@@ -275,13 +275,27 @@ func (s *Scanner) ScanWithContext(ctx context.Context, data []byte) (result *Sca
 	// dependencies. Report public matches only when every global rule matched.
 
 	done := ctx.Done()
-	// Pass 1: evaluate candidate rules and retain the full result map.
+	// Skipped rules can still contribute verdicts, pruning or hook calls.
+	// Otherwise their cleared dense slots already represent false.
+	ruleCount := len(s.program.Rules)
+	var candidates []int
+	if usesharedAutomaton && !s.prefilterDisabled && s.omitRuleResults &&
+		!s.program.hasHeaderOrMandatoryAssertions && s.hookMask&(hookBitRuleGate|hookBitPoll) == 0 &&
+		len(s.candidateRuleIndices) < ruleCount {
+		candidates = s.orderedCandidateRules()
+		ruleCount = len(candidates)
+	}
 	s.matchedRuleIndices = s.matchedRuleIndices[:0]
 	s.interp.ResetIterationCount()
-	for ruleIdx, rule := range s.program.Rules {
+	for i := range ruleCount {
 		if scanCanceled(done) {
 			return nil, ctx.Err()
 		}
+		ruleIdx := i
+		if candidates != nil {
+			ruleIdx = candidates[i]
+		}
+		rule := s.program.Rules[ruleIdx]
 		// Evaluation includes dependencies of selected and global rules.
 		if !s.shouldEvaluateRule(rule) {
 			continue
@@ -298,7 +312,7 @@ func (s *Scanner) ScanWithContext(ctx context.Context, data []byte) (result *Sca
 				return nil, err
 			}
 		}
-		if usesharedAutomaton && !s.prefilterDisabled && !s.isCandidateRule(rule.Index) {
+		if candidates == nil && usesharedAutomaton && !s.prefilterDisabled && !s.isCandidateRule(rule.Index) {
 			pruned := !s.ruleHeaderConstraintsMatchInput(ctx, rule, scanInput)
 			s.recordSkippedCandidateRule(rule, result, pruned)
 			continue
@@ -511,6 +525,15 @@ func (s *Scanner) evaluatePublicRulesAfterCompact(
 	return result, nil
 }
 
+// Candidate discovery follows input order. Evaluation must follow program
+// order so that references see the outcomes of earlier rules.
+func (s *Scanner) orderedCandidateRules() []int {
+	if len(s.candidateRuleIndices) > 1 {
+		slices.Sort(s.candidateRuleIndices)
+	}
+	return s.candidateRuleIndices
+}
+
 func (s *Scanner) evaluateSharedPublicRules(
 	ctx context.Context,
 	done <-chan struct{},
@@ -525,16 +548,13 @@ func (s *Scanner) evaluateSharedPublicRules(
 		}
 		return result, nil
 	}
-	if len(s.candidateRuleIndices) > 1 {
-		slices.Sort(s.candidateRuleIndices)
-	}
 	for _, ruleIndex := range s.evaluatedGlobalRules {
 		if !s.isCandidateRule(ruleIndex) {
 			result.allGlobalMatched = false
 			break
 		}
 	}
-	for _, ruleIndex := range s.candidateRuleIndices {
+	for _, ruleIndex := range s.orderedCandidateRules() {
 		if ruleIndex < 0 || ruleIndex >= len(s.program.Rules) {
 			continue
 		}

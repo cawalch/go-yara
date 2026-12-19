@@ -150,6 +150,54 @@ func (s *Scanner) MatchingRules(data []byte) ([]RuleMatch, error) {
 	return s.MatchingRulesWithContext(context.Background(), data)
 }
 
+// AppendMatchingRuleNames appends matching public rule names in program order.
+// Pass dst[:0] to reuse storage across scans. Names remain valid after scanner
+// reuse. Match and lifecycle hooks still receive the usual detailed results.
+func (s *Scanner) AppendMatchingRuleNames(dst []string, data []byte) ([]string, error) {
+	return s.AppendMatchingRuleNamesWithContext(context.Background(), dst, data)
+}
+
+// AppendMatchingRuleNamesWithContext is the cancellable form of
+// AppendMatchingRuleNames. On error it returns the original dst.
+func (s *Scanner) AppendMatchingRuleNamesWithContext(ctx context.Context, dst []string, data []byte) ([]string, error) {
+	// These hooks can inspect or filter materialized RuleMatch values.
+	if s != nil && s.hookMask&(hookBitMatch|hookBitScanLifecycle) != 0 {
+		matches, err := s.MatchingRulesWithContext(ctx, data)
+		if err != nil {
+			return dst, err
+		}
+		for _, match := range matches {
+			dst = append(dst, match.Rule)
+		}
+		return dst, nil
+	}
+	ctx, ready, err := s.prepareScanCall(ctx)
+	if !ready || err != nil {
+		return dst, err
+	}
+	var observation scanObservation
+	if s.hookMask&hookBitTelemetry != 0 {
+		observation = s.beginScan(ctx, int64(len(data)))
+	}
+	evaluation, err := s.evaluateMatchingRules(ctx, data)
+	s.clearRuleResultsIfDirty()
+	if err == nil {
+		err = ctx.Err()
+	}
+	count := 0
+	if err == nil && evaluation.allGlobalMatched {
+		count = len(s.matchedRuleIndices)
+		dst = slices.Grow(dst, count)
+		for _, index := range s.matchedRuleIndices {
+			dst = append(dst, s.program.Rules[index].Name)
+		}
+	}
+	if observation.scanner != nil {
+		observation.finish(nil, count, err)
+	}
+	return dst, err
+}
+
 // MatchingRulesWithContext returns detailed public rule matches without
 // constructing the all-rules maps in ScanResult.
 func (s *Scanner) MatchingRulesWithContext(ctx context.Context, data []byte) ([]RuleMatch, error) {
@@ -167,10 +215,14 @@ func (s *Scanner) MatchingRulesWithContext(ctx context.Context, data []byte) ([]
 	return s.matchingRulesWithContextCore(ctx, data)
 }
 
-func (s *Scanner) matchingRulesWithContextCore(ctx context.Context, data []byte) ([]RuleMatch, error) {
+func (s *Scanner) evaluateMatchingRules(ctx context.Context, data []byte) (publicRuleEvaluation, error) {
 	s.clearRuleResultsIfDirty()
 	s.matchedRuleIndices = s.matchedRuleIndices[:0]
-	evaluation, err := s.evaluatePublicRules(ctx, data, &s.matchedRuleIndices)
+	return s.evaluatePublicRules(ctx, data, &s.matchedRuleIndices)
+}
+
+func (s *Scanner) matchingRulesWithContextCore(ctx context.Context, data []byte) ([]RuleMatch, error) {
+	evaluation, err := s.evaluateMatchingRules(ctx, data)
 	if err != nil {
 		s.clearRuleResultsIfDirty()
 		return nil, err

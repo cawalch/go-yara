@@ -92,6 +92,7 @@ record per matching rule and target. Use `--json -c` for a count per target, inc
 | --- | --- |
 | Check whether any rule matches | `program.Matches(data)` |
 | Get the matching rules | `program.MatchingRules(data)` |
+| Reuse a slice for public rule names | `scanner.AppendMatchingRuleNames(names[:0], data)` |
 | Inspect rule outcomes and string occurrences | `program.Scan(data)` |
 | Scan a file by path | `program.ScanFile(path)` |
 | Scan an `io.Reader` | `program.ScanReader(r)` or `program.MatchesReader(r)` |
@@ -101,6 +102,9 @@ record per matching rule and target. Use `--json -c` for a count per target, inc
 input contains only one, `result.Matches` can still contain that occurrence while
 `result.MatchedRules` omits the rule. Use `compiler.WithReportedMatchesOnly()` to keep occurrences
 only for reported rules, or `compiler.WithoutMatches()` to omit occurrence details.
+
+For detailed hits without a per-rule verdict map, combine `compiler.WithReportedMatchesOnly()`
+and `compiler.WithoutRuleResults()`. The first option alone still builds the verdict map.
 
 Share a compiled program across goroutines. For custom options, create one scanner per worker
 with `program.NewScanner(options...)`, reuse it sequentially, and call `Close()` when the worker

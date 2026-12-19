@@ -534,7 +534,7 @@ func (s *Scanner) scanReaderStream(ctx context.Context, r io.Reader, boolean boo
 
 			if s.useStreamCounts(rule) {
 				s.matchCtx.forEachSpanSlice(func(id string, spans []matchSpan) {
-					acc.addCount(rule.Name, id, window.ownedTextCount(spans))
+					acc.addCount(rule.Name, id, int64(window.ownedSpanCount(spans, -1)))
 				})
 				continue
 			}
@@ -553,11 +553,19 @@ func (s *Scanner) scanReaderStream(ctx context.Context, r io.Reader, boolean boo
 				public := !s.omitMatches && !rule.IsPrivateString(strID)
 				keepData := public && acc.matchData != nil
 				keepEvidence := public && s.evidenceMax > 0 && len(rule.CaptureBindings[strID]) > 0
+				retained := acc.accumulatedSpans[rule.Name][strID]
+				before := len(retained)
+				firstOnly := s.fastScan && rule.FastScanSafe
+				// Reserve only settled occurrences. Overlap can dwarf the chunk,
+				// and a match budget or fast scan can discard most of the window.
+				if budget == nil && !firstOnly && len(spans) > cap(retained)-before && len(spans) > 1 {
+					retained = slices.Grow(retained, window.ownedSpanCount(spans, horizon))
+				}
 				for _, sp := range spans {
-					if !window.owns(sp, horizon) {
-						continue
+					if firstOnly && len(retained) > 0 {
+						break
 					}
-					if s.fastScan && rule.FastScanSafe && len(acc.accumulatedSpans[rule.Name][strID]) > 0 {
+					if !window.owns(sp, horizon) {
 						continue
 					}
 					absStart := chunkOffset + sp.Offset
@@ -565,14 +573,11 @@ func (s *Scanner) scanReaderStream(ctx context.Context, r io.Reader, boolean boo
 						if s.matchLimitErr != nil {
 							return
 						}
-						if _, retained := budget.positions[strID][absStart]; retained || !budget.reserve(s, strID, absStart) {
+						if _, seen := budget.positions[strID][absStart]; seen || !budget.reserve(s, strID, absStart) {
 							continue
 						}
 					}
-					if acc.accumulatedSpans[rule.Name] == nil {
-						acc.accumulatedSpans[rule.Name] = make(map[string][]matchSpan)
-					}
-					acc.accumulatedSpans[rule.Name][strID] = append(acc.accumulatedSpans[rule.Name][strID], matchSpan{
+					retained = append(retained, matchSpan{
 						Offset: absStart,
 						Length: sp.Length,
 					})
@@ -592,6 +597,12 @@ func (s *Scanner) scanReaderStream(ctx context.Context, r io.Reader, boolean boo
 							start: int(sp.Offset), end: int(sp.Offset) + sp.Length,
 						})
 					}
+				}
+				if len(retained) != before {
+					if acc.accumulatedSpans[rule.Name] == nil {
+						acc.accumulatedSpans[rule.Name] = make(map[string][]matchSpan)
+					}
+					acc.accumulatedSpans[rule.Name][strID] = retained
 				}
 			})
 			if s.matchLimitErr != nil {
