@@ -1260,7 +1260,7 @@ func (ac *acAutomaton) EstimateMemoryUsage() int {
 	case len(ac.transitions16) > 0:
 		stateMemory += len(ac.transitions16) * 256 * 2
 	case ac.blocked != nil:
-		stateMemory += len(ac.blocked.rows)*72 + len(ac.blocked.blocks)*4
+		stateMemory += len(ac.blocked.edges)*12 + len(ac.blocked.rows)*64 + len(ac.blocked.blocks)*4
 	case len(ac.transitions32) > 0:
 		stateMemory += len(ac.transitions32) * 256 * 4
 	}

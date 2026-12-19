@@ -3,6 +3,7 @@ package compiler
 import (
 	"bytes"
 	"context"
+	"math/rand/v2"
 	"slices"
 	"strconv"
 	"testing"
@@ -130,5 +131,75 @@ func TestLargeAlphabetBlockedTable(t *testing.T) {
 	ac.Reset()
 	if ac.blocked != nil {
 		t.Fatal("Reset retained blocked transitions")
+	}
+}
+
+// A path with no internal suffixes needs just one inline edge per state.
+// Introduce a second path falling back to it to exercise lazy promotion.
+func TestBlockedInlineSuffix(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		ac := newacAutomaton()
+		word := []byte("abcdefghijklmnopqrstuvwxyz")
+		if err := ac.AddString("a", word, false, false); err != nil {
+			t.Fatal(err)
+		}
+		if shared {
+			if err := ac.AddString("b", []byte("!abcd?"), false, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		flat := ac.Clone()
+		if err := flat.Compile(); err != nil {
+			t.Fatal(err)
+		}
+		ac.collectRootBytes()
+		n := len(ac.trieStates)
+		b := &sparseBuildState{ac: ac, numStates: n, hasOutput: make([]bool, n), outputRanges: make([][2]int32, n)}
+		ac.blocked = buildBlockedTransitions(b, 1)
+		ac.hasOutput, ac.outputs, ac.outputRanges = b.hasOutput, b.retainedOutputs, b.outputRanges
+		checkBlockedRows(t, flat, ac)
+		want := 0
+		if shared {
+			want = 1 // Only the divergent edge after abcd needs a complete fallback.
+		}
+		if got := len(ac.blocked.rows); got != want {
+			t.Fatalf("shared=%v: materialized %d rows, want %d", shared, got, want)
+		}
+	}
+}
+
+// Exercise both mostly independent paths and a failure link at every depth.
+func BenchmarkBlockedPaths(b *testing.B) {
+	for _, kind := range []string{"distinct", "repeated"} {
+		b.Run(kind, func(b *testing.B) {
+			rng := rand.New(rand.NewPCG(1, 2))
+			var patterns [256][]byte
+			for i := range patterns {
+				pattern := bytes.Repeat([]byte{byte(i)}, 513)
+				if kind == "distinct" {
+					for j := 1; j < len(pattern); j++ {
+						pattern[j] = byte(rng.Uint32())
+					}
+				}
+				patterns[i] = pattern
+			}
+			var ac *acAutomaton
+			b.ReportAllocs()
+			for b.Loop() {
+				ac = newacAutomaton()
+				for i, p := range patterns {
+					if err := ac.AddString(strconv.Itoa(i), p, false, false); err != nil {
+						b.Fatal(err)
+					}
+				}
+				if err := ac.Compile(); err != nil {
+					b.Fatal(err)
+				}
+			}
+			if ac.blocked == nil {
+				b.Fatal("expected blocked table")
+			}
+			b.ReportMetric(float64(ac.EstimateMemoryUsage()), "estimated-B")
+		})
 	}
 }
