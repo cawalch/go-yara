@@ -86,6 +86,25 @@ go-yara greeting.yar --json -c sample.txt
 A successful scan exits with status `0` even when no rules match. By default, `--json` writes one
 record per matching rule and target. Use `--json -c` for a count per target, including zero.
 
+## Combine rules by name (unreleased)
+
+Use a list of rule names to count how many conditions are true. Private rules
+contribute to the count without appearing in the public results.
+
+```yara
+private rule has_header { condition: uint16(0) == 0x5a4d }
+private rule has_marker { strings: $a = "example" condition: $a }
+private rule small_file { condition: filesize < 4096 }
+rule two_signals {
+    condition:
+        2 of (has_header, has_marker, small_file)
+}
+```
+
+The threshold can also be `any`, `all`, `none`, an integer expression, or a
+percentage such as `50%`. Use explicit names. Rule-name wildcards, mixed lists
+of rules and strings, and positional constraints on rule sets are unsupported.
+
 ## Choose a scan method
 
 | Input or result | Call |
