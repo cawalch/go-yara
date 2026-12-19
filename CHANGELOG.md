@@ -19,6 +19,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
   rules when their positions and references remain valid after an error.
 * Buffer scans with `WithoutRuleResults()` can skip noncandidate rules when pruning and
   hooks permit. Reader scans reserve span storage in batches for dense matches.
+* Hex searches skip impossible starting bytes for leading alternatives with literal
+  prefixes.
 * `ScanReader` builds match records after evaluating rules. If you enable `WithReportedMatchesOnly()`,
   it allocates records only for reported rules. ([#777](https://github.com/cawalch/go-yara/pull/777))
 * `MatchesReader` and `ScanReader` with `WithoutMatches()` can keep per-string totals across windows

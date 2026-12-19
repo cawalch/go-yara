@@ -523,6 +523,25 @@ func scanHexAnchorKey(tokens []HexPatternToken, data []byte, anchor anchorInfo, 
 	}
 }
 
+// A leading alternation can have no single anchor but still admit very few
+// starting bytes. Only reject starts when every branch proves its first byte.
+func hexAlternativeStarts(tokens []HexPatternToken, keys []byte, starts *[256]bool) bool {
+	if len(tokens) == 0 || tokens[0].Kind != HexTokenAlt || len(keys) > 1 {
+		return false
+	}
+	var key byte
+	if len(keys) == 1 {
+		key = keys[0]
+	}
+	for _, branch := range tokens[0].Alternatives {
+		if len(branch) == 0 || branch[0].Kind != HexTokenByte || branch[0].Negated {
+			return false
+		}
+		starts[branch[0].Value^key] = true
+	}
+	return true
+}
+
 // findHexMatchesBruteForceEach scans in position-major order, with optional XOR keys.
 //
 //nolint:revive // argument-limit: internal traversal helper with cancellation
@@ -534,9 +553,14 @@ func findHexMatchesBruteForceEach(
 	scratch *hexMatchScratch,
 	onMatch func(Match) bool,
 ) {
+	var starts [256]bool
+	filter := hexAlternativeStarts(tokens, keys, &starts)
 	for start := range data {
 		if scanCanceledAt(done, start) {
 			return
+		}
+		if filter && !starts[data[start]] {
+			continue
 		}
 		for keyIndex := range max(1, len(keys)) {
 			var key *byte
