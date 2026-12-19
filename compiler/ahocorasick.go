@@ -176,8 +176,11 @@ func (ac *acAutomaton) addStringToAutomaton(config stringConfig) error {
 		return errors.New("automaton pattern storage limit exceeded")
 	}
 	ac.patternBytes += uint32(patternLength)
-	patternData := make([]byte, patternLength)
-	copy(patternData, config.Data)
+	patternData := config.Data
+	if !config.shared {
+		patternData = make([]byte, patternLength)
+		copy(patternData, config.Data)
+	}
 	stringInfo := acStringInfo{
 		Identifier: config.Identifier,
 		Length:     patternLength,
@@ -1191,6 +1194,7 @@ type acStringInfo struct {
 }
 
 type stringConfig struct {
+	shared     bool // Data is already owned by an immutable per-rule automaton.
 	Identifier string
 	Data       []byte
 	IsHex      bool
