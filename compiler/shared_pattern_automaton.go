@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/cawalch/go-yara/ast"
 	"github.com/cawalch/go-yara/regex"
@@ -19,6 +20,7 @@ type sharedPrefilterSpec struct {
 
 type sharedPatternAutomatonBuilder struct {
 	automaton      *acAutomaton
+	textBytes      int
 	lookup         []sharedAutomatonEntry
 	seen           map[prefilterDedupKey]struct{}
 	prefilterSpecs []sharedPrefilterSpec
@@ -27,12 +29,14 @@ type sharedPatternAutomatonBuilder struct {
 
 func newSharedPatternAutomatonBuilder(rules []*CompiledRule) *sharedPatternAutomatonBuilder {
 	totalEntries := 0
+	textBytes := 0
 	for _, rule := range rules {
 		if rule.IsDead {
 			continue
 		}
 		if rule.automaton != nil {
 			totalEntries += len(rule.automaton.strings)
+			textBytes = min(maxAutomatonPatternBytes, textBytes+int(rule.automaton.patternBytes))
 		}
 		for strID, pattern := range rule.RegexPatterns {
 			if rule.IsStringDead(strID) {
@@ -52,6 +56,7 @@ func newSharedPatternAutomatonBuilder(rules []*CompiledRule) *sharedPatternAutom
 	automaton := newacAutomatonWithCapacity(expectedStates, totalEntries, totalEntries)
 	return &sharedPatternAutomatonBuilder{
 		automaton:      automaton,
+		textBytes:      textBytes,
 		lookup:         make([]sharedAutomatonEntry, 0, totalEntries),
 		seen:           make(map[prefilterDedupKey]struct{}, totalEntries),
 		prefilterSpecs: make([]sharedPrefilterSpec, 0, totalEntries),
@@ -224,9 +229,13 @@ func (builder *sharedPatternAutomatonBuilder) addTextPatterns(ruleIndex int, rul
 			continue
 		}
 		globalID := fmt.Sprintf("%s:%s", rule.Name, strID)
-		if err := builder.automaton.AddStringWithFlags(globalID, info.Data, false, false, info.Flags); err != nil {
+		// The per-rule automaton already owns an immutable copy of these bytes.
+		if err := builder.automaton.addStringToAutomaton(stringConfig{
+			Identifier: globalID, Data: info.Data, Flags: info.Flags, shared: true,
+		}); err != nil {
 			return fmt.Errorf("adding %s to shared automaton: %w", globalID, err)
 		}
+		builder.reserveTextTrie()
 		builder.lookup = append(builder.lookup, sharedAutomatonEntry{
 			RuleIndex:   ruleIndex,
 			StringIdx:   rule.ResolveStringIndex(strID),
@@ -235,6 +244,28 @@ func (builder *sharedPatternAutomatonBuilder) addTextPatterns(ruleIndex int, rul
 		})
 	}
 	return nil
+}
+
+// Wait for actual trie growth before reserving. Duplicate patterns and long
+// common prefixes can keep even a large text portfolio below this threshold.
+func (builder *sharedPatternAutomatonBuilder) reserveTextTrie() {
+	ac := builder.automaton
+	if builder.textBytes == 0 || len(ac.trieStates) < 1<<15 {
+		return
+	}
+	// Bound speculative storage to two million states and edges. Discount
+	// shared prefixes according to the fraction of bytes consumed so far.
+	remaining := builder.textBytes - int(ac.patternBytes)
+	builder.textBytes = 0
+	if remaining <= 0 {
+		return
+	}
+	extra := int64(remaining) * int64(len(ac.trieStates)-1) / int64(ac.patternBytes)
+	target := int(min(2<<20, int64(len(ac.trieStates))+extra))
+	ac.ReserveStates(target)
+	if target > cap(ac.trieEdges) {
+		ac.trieEdges = slices.Grow(ac.trieEdges, target-len(ac.trieEdges))
+	}
 }
 
 func (builder *sharedPatternAutomatonBuilder) addRegexPrefilters(ruleIndex int, rule *CompiledRule) {
