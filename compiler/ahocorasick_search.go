@@ -42,6 +42,9 @@ func (ac *acAutomaton) rootHasEdge(b byte) bool {
 	if len(ac.transitions32) > 0 {
 		return ac.transitions32[0][b] != 0
 	}
+	if ac.blocked != nil {
+		return ac.blocked.next(0, b) != 0
+	}
 	if ac.classRoot16 != nil {
 		return ac.classRoot16[b] != 0
 	}
@@ -346,6 +349,10 @@ func (ac *acAutomaton) searchWithCancel(data []byte, done <-chan struct{}, skipG
 		searchClassTableWithCancel(ac, ac.classRoot32, ac.flatClass32, data, done, yield)
 		return
 	}
+	if ac.blocked != nil {
+		ac.searchBlocked(data, done, yield)
+		return
+	}
 	searchTableWithCancel(ac, ac.transitions32, data, done, yield)
 }
 
@@ -626,6 +633,10 @@ func (ac *acAutomaton) search(data []byte, skipGate bool, yield func(acMatch) bo
 	}
 	if len(ac.flatClass32) > 0 {
 		searchClassTable(ac, ac.classRoot32, ac.flatClass32, data, yield)
+		return
+	}
+	if ac.blocked != nil {
+		ac.searchBlocked(data, nil, yield)
 		return
 	}
 	searchTable(ac, ac.transitions32, data, yield)
