@@ -7,6 +7,9 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Added
 
+* Conditions can count named rules with `any`, `all`, `none`, integer expressions,
+  and percentages. For example, `2 of (alpha, beta, gamma)` requires at least
+  two matching rules. The compiled program format remains 22.
 * `Scanner.AppendMatchingRuleNames` and its context variant append public rule names
   to a caller-owned slice in program order.
 * [Nightly YARA Forge benchmarks](scripts/forge-perf/) track rule coverage, compile time, cache size,
@@ -15,6 +18,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ### Changed
 
+* Large automata store single transitions inline and share fallback rows.
+  The compiler builds a separate row only when a branch or shared suffix needs one.
+* Boolean regex searches can track active instructions in a 64-bit mask for
+  short programs on longer inputs. Searches that return match positions keep
+  the ordered VM.
+* Buffer and reader scans pack small evidence copies into blocks of up to
+  32 KiB. Each returned slice has its own capacity limit. Keeping one small
+  slice alive can retain its block.
 * With `WithIgnoreInvalidRules(true)`, code generation reuses previously compiled
   rules when their positions and references remain valid after an error.
 * Large Aho-Corasick tables with broad byte alphabets share transition blocks
