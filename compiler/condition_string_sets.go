@@ -11,6 +11,9 @@ import (
 )
 
 func (cc *conditionCompiler) compileOfExpression(ofExpr *ast.OfExpression) error {
+	if !isRuleStringSet(ofExpr.Strings) {
+		return cc.compileRuleSet(ofExpr)
+	}
 	var opcode Opcode
 
 	// Check if the count is a percent expression ("N % of")
@@ -119,8 +122,6 @@ func (cc *conditionCompiler) compileStringsExpression(stringsExpr ast.Expression
 		case ident.Name == "$":
 			cc.emitter.EmitPush(stringSetAnonymous, ident.Pos.Line, ident.Pos.Column)
 			return nil
-		case cc.isRuleReference(ident.Name):
-			return cc.compileRuleReference(ident.Name, ident.Pos.Line, ident.Pos.Column)
 		case cc.isStringSetIdentifier(ident.Name):
 			ids, err := cc.expandStringSetIdentifier(ident.Name)
 			if err != nil {

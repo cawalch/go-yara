@@ -14,9 +14,23 @@ import (
 func (v *Validator) validateOfExpression(ofExpr *ast.OfExpression) (*TypeInfo, []error) {
 	errors := v.validateQuantifierExpr(ofExpr.Count, true)
 
-	// Validate the strings expression
+	// Validate named rule sets before folding can discard an unreachable condition.
 	_, stringsErrs := v.validateExpression(ofExpr.Strings)
 	errors = append(errors, stringsErrs...)
+	if len(stringsErrs) == 0 && !IsStringSetExpression(ofExpr.Strings) && !containsAnonymousPlaceholder(ofExpr.Strings) {
+		switch {
+		case !v.isExplicitRuleSet(ofExpr.Strings):
+			errors = append(errors, &Error{
+				Code: ErrCodeInvalidOperation, Message: "expected a list of rule names or a list of string identifiers",
+				Position: ofExpr.Strings.Position(), Rule: v.currentRule,
+			})
+		case ofExpr.InRange != nil || ofExpr.AtOffset != nil:
+			errors = append(errors, &Error{
+				Code: ErrCodeInvalidOperation, Message: "rule sets do not support offset or range constraints",
+				Position: ofExpr.Strings.Position(), Rule: v.currentRule,
+			})
+		}
+	}
 	if v.strictLibyaraCompatibility && len(v.currentRuleStrings) == 0 {
 		if ident, ok := ofExpr.Strings.(*ast.Identifier); ok && ident.Name == themKeyword {
 			errors = append(errors, &Error{
@@ -46,6 +60,18 @@ func (v *Validator) validateOfExpression(ofExpr *ast.OfExpression) (*TypeInfo, [
 
 	// Of expressions always return boolean
 	return &TypeInfo{DataType: TypeBoolean}, errors
+}
+
+func (v *Validator) isExplicitRuleSet(expr ast.Expression) bool {
+	switch e := expr.(type) {
+	case *ast.Identifier:
+		sym, ok := v.symbolTable.Lookup(e.Name)
+		return ok && sym.Type == SymbolRule
+	case *ast.BinaryOp:
+		return e.Op == token.COMMA && v.isExplicitRuleSet(e.Left) && v.isExplicitRuleSet(e.Right)
+	default:
+		return false
+	}
 }
 
 func containsAnonymousPlaceholder(expr ast.Expression) bool {
