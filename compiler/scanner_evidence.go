@@ -162,19 +162,54 @@ func (s *Scanner) populateMatchEvidenceFrom(ctx context.Context, materialization
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		slab := matchByteSlab{remaining: len(perStringMatches)}
 		for i := range perStringMatches {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			s.populateSingleMatchEvidenceAt(materialization.data, materialization.base, &perStringMatches[i])
+			s.populateSingleMatchEvidenceAt(materialization, &perStringMatches[i], &slab)
+			slab.remaining--
 		}
 		materialization.matches[id] = perStringMatches
 	}
 	return nil
 }
 
-func (s *Scanner) populateSingleMatchEvidenceAt(data []byte, base int64, match *Match) {
-	relativeOffset := match.Offset - base
+// Keep tiny byte copies together without letting one surviving match pin an
+// entire dense scan. Large individual fields get their own exact allocation.
+const matchSlabSize = 32 << 10
+
+func matchSlabCapacity(size, remaining int) int {
+	if size == 0 || size >= matchSlabSize {
+		return size
+	}
+	return size * min(remaining, matchSlabSize/size)
+}
+
+type matchByteSlab struct {
+	tail      []byte
+	remaining int
+}
+
+func (slab *matchByteSlab) clone(src []byte) []byte {
+	n := len(src)
+	if n == 0 {
+		return []byte{}
+	}
+	if n > len(slab.tail) {
+		slab.tail = make([]byte, matchSlabCapacity(n, slab.remaining))
+	}
+	dst := slab.tail[:n:n] // appending to one field must never overwrite its neighbor
+	copy(dst, src)
+	slab.tail = slab.tail[n:]
+	return dst
+}
+
+func (s *Scanner) populateSingleMatchEvidenceAt(
+	materialization publicRuleMaterialization, match *Match, slab *matchByteSlab,
+) {
+	data := materialization.data
+	relativeOffset := match.Offset - materialization.base
 	if relativeOffset < 0 || match.Length < 0 || relativeOffset > int64(len(data)) {
 		return
 	}
@@ -191,13 +226,13 @@ func (s *Scanner) populateSingleMatchEvidenceAt(data []byte, base int64, match *
 			copyLength = s.matchDataMax
 			match.MatchedDataTruncated = true
 		}
-		match.MatchedData = copyBytes(data[start : start+copyLength])
+		match.MatchedData = slab.clone(data[start : start+copyLength])
 	}
 	if s.matchContextEnabled {
 		beforeStart := max(start-s.matchContextBefore, 0)
-		afterEnd := min(end+s.matchContextAfter, len(data))
-		match.ContextBefore = copyBytes(data[beforeStart:start])
-		match.ContextAfter = copyBytes(data[end:afterEnd])
+		afterEnd := end + min(s.matchContextAfter, len(data)-end)
+		match.ContextBefore = slab.clone(data[beforeStart:start])
+		match.ContextAfter = slab.clone(data[end:afterEnd])
 	}
 }
 

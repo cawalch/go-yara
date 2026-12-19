@@ -280,14 +280,32 @@ func (s *Scanner) canRuleEarlyTerminate(rule *CompiledRule, headerLen int) bool 
 	return true
 }
 
+// Pack complete prefixes together. No prefix straddles two blocks, so
+// materialization can expose separate capacity-limited slices without copying.
+type prefixBlocks [][]byte
+
+func (blocks *prefixBlocks) add(src []byte, remaining int) {
+	if len(src) == 0 {
+		return
+	}
+	last := len(*blocks) - 1
+	if last < 0 || cap((*blocks)[last])-len((*blocks)[last]) < len(src) {
+		*blocks = append(*blocks, make([]byte, 0, matchSlabCapacity(len(src), remaining)))
+		last++
+	}
+	(*blocks)[last] = append((*blocks)[last], src...)
+}
+
 type streamAccumulator struct {
 	pcapReader       io.ReaderAt
 	fileSize         int64
 	headerBlock      []byte
 	accumulatedSpans map[string]map[string][]matchSpan
 	counts           map[string]map[string]int64
-	// matchData holds optional byte prefixes in accumulatedSpans order.
-	matchData     map[string]map[string][][]byte
+	// matchData packs optional prefixes in accumulatedSpans order, using
+	// min(span.Length, matchDataMax) to recover each prefix at materialization.
+	matchDataMax  int
+	matchData     map[string]map[string]prefixBlocks
 	captureInputs map[string]map[string][]captureInput
 	profileCounts map[string]windowProfileCounts
 }
@@ -381,7 +399,8 @@ func (s *Scanner) scanReaderStream(ctx context.Context, r io.Reader, boolean boo
 		accumulatedSpans: make(map[string]map[string][]matchSpan),
 	}
 	if !s.omitMatches && s.matchDataMax > 0 {
-		acc.matchData = make(map[string]map[string][][]byte)
+		acc.matchDataMax = s.matchDataMax
+		acc.matchData = make(map[string]map[string]prefixBlocks)
 	}
 	// ReaderAt offsets are absolute while Read starts at the current position.
 	// Only seek when the compiled program can request native capture data.
@@ -558,8 +577,14 @@ func (s *Scanner) scanReaderStream(ctx context.Context, r io.Reader, boolean boo
 				firstOnly := s.fastScan && rule.FastScanSafe
 				// Reserve only settled occurrences. Overlap can dwarf the chunk,
 				// and a match budget or fast scan can discard most of the window.
-				if budget == nil && !firstOnly && len(spans) > cap(retained)-before && len(spans) > 1 {
-					retained = slices.Grow(retained, window.ownedSpanCount(spans, horizon))
+				remaining := 1
+				if budget == nil && !firstOnly && len(spans) > 1 && (keepData || len(spans) > cap(retained)-before) {
+					remaining = window.ownedSpanCount(spans, horizon)
+					retained = slices.Grow(retained, remaining)
+				}
+				var prefixes prefixBlocks
+				if keepData {
+					prefixes = acc.matchData[rule.Name][strID]
 				}
 				for _, sp := range spans {
 					if firstOnly && len(retained) > 0 {
@@ -584,12 +609,9 @@ func (s *Scanner) scanReaderStream(ctx context.Context, r io.Reader, boolean boo
 					// The window is reused. Save only requested bytes until we know
 					// which rules need public Match records.
 					if keepData {
-						if acc.matchData[rule.Name] == nil {
-							acc.matchData[rule.Name] = make(map[string][][]byte)
-						}
 						n := min(sp.Length, s.matchDataMax)
-						prefix := copyBytes(windowData[sp.Offset : sp.Offset+int64(n)])
-						acc.matchData[rule.Name][strID] = append(acc.matchData[rule.Name][strID], prefix)
+						prefixes.add(windowData[sp.Offset:sp.Offset+int64(n)], remaining)
+						remaining = max(1, remaining-1)
 					}
 					if keepEvidence {
 						acc.recordCaptureInput(rule, strID, captureInput{
@@ -598,11 +620,19 @@ func (s *Scanner) scanReaderStream(ctx context.Context, r io.Reader, boolean boo
 						})
 					}
 				}
-				if len(retained) != before {
-					if acc.accumulatedSpans[rule.Name] == nil {
-						acc.accumulatedSpans[rule.Name] = make(map[string][]matchSpan)
+				if len(retained) == before {
+					return
+				}
+
+				if acc.accumulatedSpans[rule.Name] == nil {
+					acc.accumulatedSpans[rule.Name] = make(map[string][]matchSpan)
+				}
+				acc.accumulatedSpans[rule.Name][strID] = retained
+				if keepData {
+					if acc.matchData[rule.Name] == nil {
+						acc.matchData[rule.Name] = make(map[string]prefixBlocks)
 					}
-					acc.accumulatedSpans[rule.Name][strID] = retained
+					acc.matchData[rule.Name][strID] = prefixes
 				}
 			})
 			if s.matchLimitErr != nil {
@@ -790,7 +820,8 @@ func materializeStreamRuleMatches(acc *streamAccumulator, rule *CompiledRule) ma
 		if rule.IsPrivateString(strID) || len(spans) == 0 {
 			continue
 		}
-		data := acc.matchData[rule.Name][strID]
+		blocks := acc.matchData[rule.Name][strID]
+		var data []byte
 		ms := make([]Match, len(spans))
 		for i, sp := range spans {
 			ms[i] = Match{
@@ -798,9 +829,18 @@ func materializeStreamRuleMatches(acc *streamAccumulator, rule *CompiledRule) ma
 				Offset:  sp.Offset,
 				Length:  sp.Length,
 			}
-			if data != nil {
-				ms[i].MatchedData = data[i]
-				ms[i].MatchedDataTruncated = len(data[i]) < sp.Length
+			if acc.matchDataMax > 0 {
+				n := min(sp.Length, acc.matchDataMax)
+				if n == 0 {
+					ms[i].MatchedData = []byte{}
+					continue
+				}
+				if len(data) == 0 {
+					data, blocks = blocks[0], blocks[1:]
+				}
+				ms[i].MatchedData = data[:n:n]
+				ms[i].MatchedDataTruncated = n < sp.Length
+				data = data[n:]
 			}
 		}
 		out[strID] = ms
