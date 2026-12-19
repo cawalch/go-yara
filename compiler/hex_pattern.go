@@ -1001,15 +1001,16 @@ func (scratch *hexMatchScratch) matchEach(
 	}
 	scratch.reset()
 	scratch.resetContinuations()
-	memoize := scratch.planMemoize
-	if memoize {
-		clear(scratch.failed)
-	}
+	// Most candidates fail after a handful of branches. Delay the failure
+	// cache for a bounded number of work items, then memoize every remaining
+	// subtree. No earlier frame is needed to prove a later subtree failed.
+	const uncachedItems = 32
+	memoize := false
 	scratch.failureFrames = scratch.failureFrames[:0]
 	var endCount uint64
 	scratch.worklist = append(scratch.worklist, hexWorkItem{tokens: tokens, dataPos: pos})
 
-	for {
+	for processed := 0; ; processed++ {
 		if memoize {
 			scratch.finishFailures(len(scratch.worklist), endCount)
 		}
@@ -1019,6 +1020,10 @@ func (scratch *hexMatchScratch) matchEach(
 		item := scratch.worklist[len(scratch.worklist)-1]
 		scratch.worklist = scratch.worklist[:len(scratch.worklist)-1]
 
+		if processed == uncachedItems && scratch.planMemoize {
+			clear(scratch.failed)
+			memoize = true
+		}
 		if memoize {
 			state := item.failureState()
 			if _, failed := scratch.failed[state]; failed {
