@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -205,5 +206,100 @@ func TestSemanticCompilationErrorDiagnostics(t *testing.T) {
 	}
 	if e.Line <= 0 || e.Column <= 0 {
 		t.Errorf("Line/Column = %d:%d, want positive coordinates", e.Line, e.Column)
+	}
+}
+
+func TestIgnoreInvalidCodegenRecovery(t *testing.T) {
+	const bad = `rule bad { strings: $a = { 41 [1] [2] 42 } condition: $a }`
+	const first = `
+private rule helper { strings: $a = { 61 62 63 } condition: $a }
+rule earlier { condition: helper }
+rule folded { strings: $a = "abc" condition: $a at 0 or (false and $a) }
+`
+	const middle = `rule middle { condition: earlier }`
+	const last = `rule last { condition: middle }`
+	source := first + bad + `
+rule dependent { condition: bad }
+rule transitive { condition: dependent }
+` + middle + `
+rule badAgain { strings: $b = { 43 [1] [2] 44 } condition: $b }
+` + last
+	c := NewCompiler(WithIgnoreInvalidRules(true))
+	p, err := c.CompileSourceWithContext(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ignored := c.GetIgnoredRules()
+	if len(ignored) != 4 || ignored[0].Rule != "bad" || ignored[3].Rule != "badAgain" {
+		t.Fatalf("ignored = %+v", ignored)
+	}
+	assertIgnoredRule(t, ignored, "bad", "codegen", "")
+	assertIgnoredRule(t, ignored, "dependent", "dependency", "bad")
+	assertIgnoredRule(t, ignored, "transitive", "dependency", "dependent")
+	if p.GetRuleCount() != 5 {
+		t.Fatalf("rules = %d", p.GetRuleCount())
+	}
+	for i, r := range p.Rules {
+		if r.Index != i {
+			t.Fatalf("rule %q: index %d, want %d", r.Name, r.Index, i)
+		}
+	}
+	for _, data := range []string{"abc", "zabc", "miss"} {
+		result, err := p.Scan([]byte(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.RuleResults["last"] != (data != "miss") || result.RuleResults["folded"] != (data == "abc") {
+			t.Fatalf("input %q: %v", data, result.RuleResults)
+		}
+	}
+	if _, err := p.MarshalBinary(); err != nil {
+		t.Fatal(err)
+	}
+	p, err = c.CompileSourceWithContext(t.Context(), first+"global "+bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.GetRuleCount() != 0 {
+		t.Fatal("invalid global rule retained earlier rules")
+	}
+	assertIgnoredRule(t, c.GetIgnoredRules(), "earlier", "dependency", "bad")
+}
+
+// Compare recovery with a full codegen pass over the filtered syntax, including
+// the identifiers and conditions rewritten by the first compilation attempt.
+func TestCodegenRetryMatchesFreshPass(t *testing.T) {
+	const source = `
+rule stable { strings: $a = { 41 42 43 44 } condition: $a }
+rule anonymous { strings: $ = "one" $ = "two" condition: any of them }
+rule folded { strings: $a = "xyz" condition: $a at 0 or (false and $a) }
+rule reference { condition: later }
+rule broken { strings: $a = { 41 [1] [2] 42 } condition: $a }
+rule later { condition: stable }
+`
+	c := NewCompiler(WithIgnoreInvalidRules(true))
+	syntax, err := c.compileParseWithContext(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := c.compileCodeGenWithContext(t.Context(), syntax)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertIgnoredRule(t, c.GetIgnoredRules(), "broken", "codegen", "")
+	got, err := recovered.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := NewCompiler().compileCodeGenWithContext(t.Context(), syntax)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := fresh.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatal("recovered program differs from fresh code generation")
 	}
 }
