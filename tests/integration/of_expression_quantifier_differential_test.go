@@ -11,6 +11,9 @@ import (
 
 func TestLibyaraOfExpressionQuantifierDifferential(t *testing.T) {
 	bin := libyaraOracle(t)
+	const rules = `private rule a { condition: true }
+private rule b { condition: false }
+rule q { condition: `
 
 	for _, tc := range []struct {
 		name      string
@@ -19,6 +22,13 @@ func TestLibyaraOfExpressionQuantifierDifferential(t *testing.T) {
 		wantErr   string
 		wantMatch bool
 	}{
+		{name: "private-rule-set", source: rules + `any of (a, b) }`, data: []byte{0}, wantMatch: true},
+		{name: "rule-set-duplicate", source: rules + `2 of (a, a) }`, data: []byte{0}, wantMatch: true},
+		{name: "rule-set-percentage", source: rules + `34% of (a, b, b) }`, data: []byte{0}, wantMatch: false},
+		{name: "rule-set-zero", source: rules + `uint8(0) of (a, b) }`, data: []byte{0}, wantMatch: false},
+		{name: "rule-set-undefined", source: rules + `uint8(99) of (a) }`, data: []byte{0}, wantMatch: true},
+		{name: "rule-set-undefined-partial", source: rules + `uint8(99) of (a, b) }`, data: []byte{0}, wantMatch: false},
+		{name: "rule-set-undefined-percentage", source: rules + `not defined (uint8(99)% of (a, b)) }`, data: []byte{0}, wantMatch: true},
 		{
 			name:      "parenthesized-literal-of-them",
 			source:    `rule q { strings: $a = "abc" condition: (1) of them }`,

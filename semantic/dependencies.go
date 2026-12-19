@@ -167,6 +167,7 @@ func (c *ruleReferenceCollector) collect(expr ast.Expression, scoped map[string]
 		c.collect(e.AtOffset, innerScoped)
 	case *ast.OfExpression:
 		c.collect(e.Count, scoped)
+		c.collect(e.Strings, scoped)
 		c.collect(e.InRange, scoped)
 		c.collect(e.AtOffset, scoped)
 	case *ast.StringLength:
