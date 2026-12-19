@@ -38,6 +38,20 @@ func execBatchWithCancel(bs *VMBatch, code, input []byte, flags Flags, done <-ch
 		return false, nil
 	}
 	scan := flags&FlagsScan != 0 && code[0] != OpMatchAtStart
+	// Amortize bitset setup over longer unanchored searches.
+	if scan && len(code) <= 64 && len(input) >= 256 && flags&(FlagsWide|FlagsFullwordEnd) == 0 {
+		matched, handled := searchBits(code, input, flags, done)
+		// As on the ordered path, end the preceding batch reuse scope.
+		if handled && bs != nil {
+			bs.Prepare(len(code))
+		}
+		if vmCanceled(done) {
+			return false, context.Canceled
+		}
+		if handled {
+			return matched, nil
+		}
+	}
 	lastStart := 0
 	if scan && flags&FlagsWide != 0 && len(input) > 0 {
 		lastStart = 1 // Search both wide alignments, including odd byte offsets.

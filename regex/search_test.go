@@ -66,6 +66,14 @@ func FuzzBooleanSearchParity(f *testing.F) {
 			t.Skip()
 		}
 		assertBooleanSearchParity(t, code, input, Flags(bits)|FlagsScan)
+		// Exercise the bitset engine on short fuzz inputs too.
+		if len(code) <= 64 {
+			flags := Flags(bits)&^FlagsWide | FlagsScan
+			got, handled := searchBits(code, input, flags, nil)
+			if handled && got != Exec(code, input, flags) {
+				t.Fatalf("bitset disagreement for pattern %q input %q flags %x", pattern, input, flags)
+			}
+		}
 	})
 }
 
