@@ -2,8 +2,7 @@ name: Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [publish/v0.13.1]
 
 permissions:
   contents: read
@@ -24,6 +23,16 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          ref: d8920e9076eadb1db4bbd0ad424139a350fa99ea
+          persist-credentials: false
+
+      - name: Check exact release source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = d8920e9076eadb1db4bbd0ad424139a350fa99ea
+          test "$(git rev-parse origin/main)" = d8920e9076eadb1db4bbd0ad424139a350fa99ea
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "${GITHUB_SHA}^")"
+          if git rev-parse --verify -q refs/tags/v0.13.1; then exit 1; fi
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -38,7 +47,7 @@ jobs:
       - name: Build cross-platform CLI binaries
         run: |
           mkdir -p dist
-          TAG="${GITHUB_REF#refs/tags/}"
+          TAG=v0.13.1
           TARGETS=(
             "linux/amd64/go-yara"
             "linux/arm64/go-yara"
@@ -72,7 +81,7 @@ jobs:
       - name: Generate SHA256 checksums
         working-directory: dist
         run: |
-          sha256sum * > checksums.txt
+          sha256sum go-yara_* > checksums.txt
 
       - name: Sign checksums with Cosign (Keyless)
         working-directory: dist
@@ -83,23 +92,29 @@ jobs:
             checksums.txt
 
       - name: Publish GitHub Release
+        working-directory: dist
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${GITHUB_REF#refs/tags/}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists; uploading build artifacts..."
-            gh release upload "$TAG" --clobber dist/*
-          else
-            echo "Creating release $TAG and uploading build artifacts..."
-            gh release create "$TAG" \
-              --title "Release $TAG" \
-              --generate-notes \
-              dist/*
-          fi
+          TAG=v0.13.1
+          set -euo pipefail
+          test "$(gh api repos/cawalch/go-yara/commits/main --jq .sha)" = d8920e9076eadb1db4bbd0ad424139a350fa99ea
+          sha256sum --check checksums.txt
+          cosign verify-blob --bundle cosign.bundle \
+            --certificate-identity "https://github.com/cawalch/go-yara/.github/workflows/release.yml@refs/heads/publish/v0.13.1" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" checksums.txt
+          gh release create "$TAG" --target d8920e9076eadb1db4bbd0ad424139a350fa99ea \
+            --title "Release $TAG" --generate-notes \
+            --notes "This patch speeds up token matching and capture replay and reduces allocations for short owned captures. Go 1.27.0 and compiled format 22 are unchanged. See the [changelog](https://github.com/cawalch/go-yara/blob/v0.13.1/CHANGELOG.md) for benchmark details.
+
+          The release workflow built commit \`d8920e9076eadb1db4bbd0ad424139a350fa99ea\`. The Cosign certificate identity for this build is \`https://github.com/cawalch/go-yara/.github/workflows/release.yml@refs/heads/publish/v0.13.1\`." \
+            ./*.tar.gz ./*.zip checksums.txt cosign.bundle
+          test "$(gh api repos/cawalch/go-yara/commits/$TAG --jq .sha)" = d8920e9076eadb1db4bbd0ad424139a350fa99ea
+          gh release view "$TAG" --json url,assets,isDraft,isPrerelease --jq '{url, files: [.assets[].name], isDraft, isPrerelease}'
+          test "$(gh release view "$TAG" --json assets --jq '.assets | length')" = 7
 
       - name: Index on Go Module Proxy & pkg.go.dev
         run: |
-          TAG="${GITHUB_REF#refs/tags/}"
+          TAG=v0.13.1
           echo "Warming Go module proxy for github.com/cawalch/go-yara@${TAG}..."
           GOPROXY=https://proxy.golang.org go list -m "github.com/cawalch/go-yara@${TAG}" || true
