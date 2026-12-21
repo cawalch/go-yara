@@ -10,6 +10,10 @@ import ArchitectureDiagram from '../../components/ArchitectureDiagram.astro';
 
 <p>These docs describe <a href={`https://github.com/cawalch/go-yara/releases/tag/${release.version}`}>{release.version}</a>, released on {release.date}. It requires Go {release.goVersion} or later.</p>
 
+## Upgrade to v0.13.1
+
+Keep your v0.13.0 compiled caches and scanner options. This patch speeds up bounded token patterns with a leading `\b` and reduces copying during capture replay. Short owned captures can share an allocation with their metadata. The [benchmarks for #814](https://github.com/cawalch/go-yara/pull/814) cover specific token and capture workloads.
+
 ## Upgrade to v0.13.0
 
 From v0.12.0, keep your existing format-22 caches. Recompile rules that use [named rule sets](/go-yara/compatibility/#supported-rule-features). If you use tolerant compilation, compare the ignored rules before and after the upgrade. Some conditions that previously failed to compile can now produce matches.

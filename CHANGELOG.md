@@ -5,6 +5,28 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [v0.13.1] - 2026-12-21
+
+### Performance
+
+* [#814](https://github.com/cawalch/go-yara/pull/814) speeds up token matching
+  for bounded character classes with a leading word boundary. Capture replay
+  advances through consecutive consuming instructions without copying capture
+  state when only one path is active.
+* Small owned captures and match data use fewer allocations. Returned byte
+  slices remain independent of the input and safe to append to.
+* In six runs of `BenchmarkEvidenceMatchPath` on Apple M3 Max with Go 1.27.5,
+  median time fell from 2.656 to 1.587 µs for the token example and from
+  10.389 to 2.228 µs for a fixed 128-character capture. The key-value capture
+  used 11 instead of 13 allocations per operation at the same 1,488 B/op.
+  Each iteration ran `Matches` followed by `Scan` with match data and evidence
+  enabled. These measurements compare the pre-patch scanner with #814.
+
+### Compatibility
+
+* Go 1.27.0 and compiled format 22 remain unchanged. Existing v0.13.0 caches
+  can be reused.
+
 ## [v0.13.0] - 2026-12-18
 
 ### Upgrade notes
@@ -519,5 +541,6 @@ Measurements compare individual changes with their preceding commits, not v0.8.2
 * Aho-Corasick literal automaton and Thompson VM regex engine.
 * Zero CGO dependencies.
 
-[Unreleased]: https://github.com/cawalch/go-yara/compare/v0.13.0...main
+[Unreleased]: https://github.com/cawalch/go-yara/compare/v0.13.1...main
+[v0.13.1]: https://github.com/cawalch/go-yara/compare/v0.13.0...v0.13.1
 [v0.13.0]: https://github.com/cawalch/go-yara/compare/v0.12.0...v0.13.0
