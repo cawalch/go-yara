@@ -45,17 +45,17 @@ jobs:
           printf '%s  %s\n' "$FORGE_SHA256" "$archive" | sha256sum -c -
 
           unzip -p "$archive" packages/full/yara-rules-full.yar > "$scratch/forge.yar"
-          for label in baseline candidate; do
+          for label in candidate baseline; do
             revision=bec2f9066a7dc46241c494d4f513cb1c98eadd48
             if [[ "$label" == baseline ]]; then revision=$(git rev-parse "refs/tags/v0.13.0^{commit}"); fi
             git checkout --detach "$revision"
-            go build -o "$scratch/forge-perf" ./scripts/forge-perf
+            go build -o "$scratch/$label" ./scripts/forge-perf
 
             # GNU time records process peak RSS in KiB, without serialization or scanning.
             args=(-rules "$scratch/forge.yar" -expected-rules "$FORGE_EXPECTED_RULES")
             /usr/bin/time -f '%M' -o "$scratch/peak-rss-kib" \
-              "$scratch/forge-perf" "${args[@]}" > "$scratch/compile.json"
-            "$scratch/forge-perf" "${args[@]}" -scan > "$scratch/detailed.json"
+              "$scratch/$label" "${args[@]}" > "$scratch/compile.json"
+            "$scratch/$label" "${args[@]}" -scan > "$scratch/detailed.json"
 
             runner_cpu=$(awk -F ': ' '/^model name/ { print $2; exit }' /proc/cpuinfo)
             test -n "$runner_cpu"
@@ -74,6 +74,15 @@ jobs:
                   cache: $full.cache, scan: $full.scan
                 } end
               ' "$scratch/compile.json" > "$RUNNER_TEMP/$label.json"
+          done
+          for pair in 1 2 3 4; do
+            order=(baseline candidate)
+            if ((pair % 2 == 0)); then order=(candidate baseline); fi
+            for which in "${order[@]}"; do
+              "$scratch/$which" "${args[@]}" -scan > "$scratch/$which-$pair.json"
+              jq -e --slurpfile original "$RUNNER_TEMP/$which.json" '.compiled_rules_sha256==$original[0].compiled_rules_sha256 and .ignored_rules==$original[0].ignored_rules and .scan.buffer.samples[0].matched_rules_sha256==$original[0].scan.buffer.samples[0].matched_rules_sha256 and .scan.reader.samples[0].matched_rules_sha256==$original[0].scan.reader.samples[0].matched_rules_sha256' "$scratch/$which-$pair.json"
+              jq -c --arg which "$which" --arg pair "$pair" '["recheck", $which, $pair, .scan.buffer.median_mib_per_second,.scan.reader.median_mib_per_second,.scan.buffer.median_allocs,.scan.reader.median_allocs]' "$scratch/$which-$pair.json" | tee -a "$GITHUB_STEP_SUMMARY"
+            done
           done
           jq -r -L scripts/forge-perf --slurpfile base "$RUNNER_TEMP/baseline.json" 'include "report"; report($base[0]; "https://github.com/cawalch/go-yara/releases/tag/v0.13.0")' "$RUNNER_TEMP/candidate.json" | tee -a "$GITHUB_STEP_SUMMARY"
           jq -e -L scripts/forge-perf --slurpfile base "$RUNNER_TEMP/baseline.json" 'include "report"; comparable($base[0]) and .ignored_rules == $base[0].ignored_rules' "$RUNNER_TEMP/candidate.json"
