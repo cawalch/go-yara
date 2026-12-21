@@ -3,6 +3,7 @@ package regex
 import (
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -490,5 +491,30 @@ func TestCaptureScratchBufferReuse(t *testing.T) {
 	spansBase := &spans.spans[0]
 	if got := captureSpansInto(spans, []int{0, 1, 2, 3, 4, 5}); &got[0] != spansBase {
 		t.Fatal("captureSpansInto reallocated spans despite exact capacity")
+	}
+}
+
+func TestCaptureReplayStraightRunAndBranch(t *testing.T) {
+	code := mustCompileCaptures(t, `(ab[0-9]{128})(xy|xz)\b`, []int{1, 2})
+	var scratch CaptureScratch
+	for _, flags := range []Flags{0, FlagsWide, 0} {
+		step := 1
+		if flags == FlagsWide {
+			step = 2
+		}
+		for _, tail := range []string{"xy", "xx", "xz"} {
+			input := []byte("ab" + strings.Repeat("7", 128) + tail)
+			if step == 2 {
+				wide := make([]byte, len(input)*2)
+				for i, b := range input {
+					wide[i*2] = b
+				}
+				input = wide
+			}
+			got, ok := ExecCapturesAtWithScratch(&scratch, code, input, flags, 0, len(input), 2)
+			if ok != (tail != "xx") || ok && !reflect.DeepEqual(got, matchedSpans(2, 0, 130*step, 130*step, 132*step)) {
+				t.Fatalf("flags=%v tail=%s: %v, %v", flags, tail, got, ok)
+			}
+		}
 	}
 }

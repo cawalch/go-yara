@@ -108,6 +108,7 @@ func (s *Scanner) populateRuleEvidence(
 			clear(s.evidenceOccurrences[:cap(s.evidenceOccurrences)])
 		}
 	}()
+	const inlineCaptureBytes = 16
 	var storage captureStorage
 	var patternsBuf [8]string
 	patterns := patternsBuf[:0]
@@ -147,7 +148,15 @@ func (s *Scanner) populateRuleEvidence(
 				continue
 			}
 			var dataSlab []byte
-			if !s.evidenceBorrowed {
+			if !s.evidenceBorrowed && matchedCount == 1 && len(perPattern) == 1 && match.Captures == nil && totalCopyBytes > 0 && totalCopyBytes <= inlineCaptureBytes {
+				// Store a short, owned capture and its bytes in one allocation.
+				pair := new(struct {
+					captures [1]Capture
+					data     [inlineCaptureBytes]byte
+				})
+				match.Captures = pair.captures[:0]
+				dataSlab = pair.data[:totalCopyBytes:totalCopyBytes]
+			} else if !s.evidenceBorrowed {
 				dataSlab = storage.bytes(totalCopyBytes, len(perPattern)-index)
 			}
 			if cap(match.Captures) < len(match.Captures)+matchedCount {

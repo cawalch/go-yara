@@ -226,3 +226,31 @@ func TestEvidenceRetainedResultDuringScannerReuse(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGatedCaptureMatchDataOwnership(t *testing.T) {
+	p := mustCompileStreamingProgram(t, `rule r { strings: $lit="token" $cap=/token=([a-z]+)/ capture(value=1) condition: $lit and $cap }`)
+	s := p.NewScanner(WithMatchData(8), WithEvidence(64))
+	defer s.Close()
+	data := []byte("token=example!")
+	r, err := s.Scan(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(data)
+	matches := r.Matches["r"]
+	lit, capMatch := matches["$lit"][0], matches["$cap"][0]
+	if string(lit.MatchedData) != "token" || string(capMatch.MatchedData) != "token=ex" || !capMatch.MatchedDataTruncated {
+		t.Fatalf("unexpected matches: %+v", matches)
+	}
+	if cap(lit.MatchedData) != len(lit.MatchedData) || cap(capMatch.MatchedData) != len(capMatch.MatchedData) {
+		t.Fatal("match data exposes neighboring bytes")
+	}
+	clear(lit.MatchedData)
+	if string(capMatch.MatchedData) != "token=ex" {
+		t.Fatal("overlapping match copies")
+	}
+	clear(capMatch.MatchedData)
+	if got := string(capMatch.Captures[0].Data); got != "example" {
+		t.Fatalf("capture = %q", got)
+	}
+}

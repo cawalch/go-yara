@@ -214,3 +214,34 @@ func TestBoundedClassPublicParity(t *testing.T) {
 		}
 	}
 }
+
+func TestBoundedClassWordBoundaryVMParity(t *testing.T) {
+	for _, expr := range []string{`\btok1_[A-Za-z0-9]{36}`, `\b![a-z]{16,64}`, `\b\w{16}`} {
+		p := mustCompileStreamingProgram(t, fmt.Sprintf(`rule r {strings:$a=/%s/ condition:$a}`, expr))
+		pattern := p.Rules[0].RegexPatterns["$a"]
+		if pattern.boundedClass == nil {
+			t.Fatalf("missing plan for %s", expr)
+		}
+		for _, left := range []string{"", "a", "_", "9", " ", "\xff"} {
+			for _, prefix := range []string{"tok1_", "!", "_"} {
+				data := []byte(left + prefix + strings.Repeat("a", 40))
+				start := len(left)
+				got, gs, ge := execRegexMatchAt(nil, &pattern, data, pattern.Flags, false, start, nil)
+				want, ws, we := regex.ExecMatchBatch(nil, pattern.Code, data, pattern.Flags, start)
+				if got != want || got && (gs != ws || ge != we) {
+					t.Fatalf("%s on %q at %d: %t/%d/%d != %t/%d/%d", expr, data, start, got, gs, ge, want, ws, we)
+				}
+			}
+		}
+	}
+}
+
+func TestBoundedClassBoundaryAtEnd(t *testing.T) {
+	// Exercise the index guard independently of the compiled minimum length.
+	plan := regexBoundedClass{wordBoundary: true}
+	for _, data := range [][]byte{nil, []byte("token")} {
+		if _, ok := plan.match(data, len(data), false, nil); ok {
+			t.Fatalf("accepted start at end of %q", data)
+		}
+	}
+}

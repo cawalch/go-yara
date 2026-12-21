@@ -119,6 +119,7 @@ func ExecCapturesAtWithScratch(
 	if wide {
 		advance = 2
 	}
+replay:
 	for pos := start; pos < end; pos += advance {
 		if wide && (pos+1 >= len(input) || !isWidePair(input, pos)) {
 			if scratch != nil {
@@ -129,7 +130,7 @@ func ExecCapturesAtWithScratch(
 		}
 		ch := input[pos]
 		next = next[:0]
-		clear(state.visited)
+		expanded := false
 		state.hasAccepted = false
 		for index := range cur {
 			pc := cur[index].pc
@@ -139,6 +140,16 @@ func ExecCapturesAtWithScratch(
 			nextPC, matches := consumeInstruction(code, pc, ch, dotAll, noCase)
 			if !matches {
 				continue
+			}
+			// A lone thread can consume consecutive instructions in place.
+			// No other path needs its coordinates or competes for the next PC.
+			if len(cur) == 1 && nextPC < len(code) && captureConsumesByte(code[nextPC]) {
+				cur[index].pc = nextPC
+				continue replay
+			}
+			if !expanded {
+				clear(state.visited)
+				expanded = true
 			}
 			thread := cur[index]
 			thread.pc = nextPC
@@ -165,6 +176,15 @@ func ExecCapturesAtWithScratch(
 		scratch.next = next[:0]
 	}
 	return nil, false
+}
+
+func captureConsumesByte(op byte) bool {
+	switch op {
+	case OpAny, OpLiteral, OpNotLiteral, OpMaskedLiteral, OpMaskedNotLiteral, OpClass,
+		OpWordChar, OpNonWordChar, OpSpace, OpNonSpace, OpDigit, OpNonDigit:
+		return true
+	}
+	return false
 }
 
 func (s *CaptureScratch) prepareVisited(codeLen int) []bool {
