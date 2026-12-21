@@ -56,6 +56,12 @@ go build -o go-yara ./cmd/go-yara
 
 Building with `-o go-yara` gives the executable the name used throughout these docs. On Windows, use `-o go-yara.exe`.
 
+## Optional module backends
+
+The published CLI includes both PE and PCAP. To build a smaller CLI for text or log scanning from the tagged checkout, run `go build -tags=goyara_minimal -o go-yara ./cmd/go-yara`. Use `goyara_no_pe` or `goyara_no_pcap` to omit just one backend.
+
+Apply the same tags when testing your application. Check the [v0.14.0 upgrade notes](/go-yara/releases/#upgrade-to-v0140) for limits on rule imports, cached schemas, and automatic entry point detection.
+
 ## Optional SIMD build
 
 With Go 1.27 or later, the experimental SIMD build can accelerate parts of literal matching and case folding:

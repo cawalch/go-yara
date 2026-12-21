@@ -152,5 +152,19 @@
       "releases"
     ],
     "notes": "Checked the nine pages for v0.13.1 version references, capture ownership and compatibility. Updated upgrade guidance for #814. Go 1.27.0 and format 22 remain unchanged."
+  },
+  "v0.14.0": {
+    "pages": [
+      "index",
+      "quickstart",
+      "installation",
+      "scanning",
+      "compatibility",
+      "modules",
+      "performance",
+      "cli",
+      "releases"
+    ],
+    "notes": "Reviewed all nine pages for the optional PE and PCAP backends and go-pcap v0.3.0. Default builds preserve CLI behavior, scanner APIs, module examples and format-22 cache compatibility. Installation and upgrade guidance cover reduced builds, entrypoint detection, HTTP helpers and module metadata. Historical benchmarks and engine comparisons retain their original versions."
   }
 }
