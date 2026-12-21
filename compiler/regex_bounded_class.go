@@ -7,15 +7,16 @@ import (
 	"github.com/cawalch/go-yara/regex"
 )
 
-// Recognize only a literal prefix followed by one terminal bounded class run.
+// Recognize an optional word boundary, literal prefix and terminal bounded class run.
 // Deriving this from the existing bytecode also rebuilds the plan on reload,
 // without changing the compiled-program format or bypassing branch priorities.
 type regexBoundedClass struct {
-	prefix   []byte
-	class    boundedClassSet
-	min, max int
-	greedy   bool
-	noCase   bool
+	prefix       []byte
+	class        boundedClassSet
+	min, max     int
+	greedy       bool
+	noCase       bool
+	wordBoundary bool
 }
 
 type boundedClassSet struct {
@@ -24,6 +25,10 @@ type boundedClassSet struct {
 }
 
 func compileBoundedClass(code []byte, flags regex.Flags) *regexBoundedClass {
+	wordBoundary := len(code) > 0 && code[0] == regex.OpWordBoundary
+	if wordBoundary {
+		code = code[1:]
+	}
 	pc := 0
 	for pc+1 < len(code) && code[pc] == regex.OpLiteral {
 		pc += 2
@@ -57,7 +62,7 @@ func compileBoundedClass(code []byte, flags regex.Flags) *regexBoundedClass {
 		return nil
 	}
 	set, _ := boundedClassInstruction(code[pc:pc+size], flags)
-	p := &regexBoundedClass{min: minCount, max: maxCount, greedy: greedy, noCase: flags&regex.FlagsNoCase != 0}
+	p := &regexBoundedClass{wordBoundary: wordBoundary, min: minCount, max: maxCount, greedy: greedy, noCase: flags&regex.FlagsNoCase != 0}
 	for i := 0; i < pc; i += 2 {
 		p.prefix = append(p.prefix, code[i+1])
 	}
@@ -132,6 +137,14 @@ func newBoundedClassSet(set regex.ByteSet) boundedClassSet {
 func (p *regexBoundedClass) match(data []byte, start int, greedy bool, done <-chan struct{}) (int, bool) {
 	if start < 0 || start > len(data) || len(data)-start < len(p.prefix)+p.min {
 		return 0, false
+	}
+	if p.wordBoundary {
+		// Regex word characters include underscore, unlike the fullword modifier.
+		left := start > 0 && (isWordChar(data[start-1]) || data[start-1] == '_')
+		right := isWordChar(data[start]) || data[start] == '_'
+		if left == right {
+			return 0, false
+		}
 	}
 	prefix := data[start : start+len(p.prefix)]
 	if p.noCase {

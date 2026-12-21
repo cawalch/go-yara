@@ -158,11 +158,16 @@ func (s *Scanner) populateMatchEvidenceFrom(ctx context.Context, materialization
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	for id, perStringMatches := range materialization.matches {
+	var slab matchByteSlab
+	// Bound the extra sizing pass even for rules with many empty matches.
+	if n := len(materialization.matches); !s.matchContextEnabled && n > 1 && n <= 64 {
+		slab.tail = singleMatchDataBuffer(materialization.matches, s.matchDataMax)
+	}
+	for _, perStringMatches := range materialization.matches {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		slab := matchByteSlab{remaining: len(perStringMatches)}
+		slab.remaining = len(perStringMatches)
 		for i := range perStringMatches {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -170,9 +175,25 @@ func (s *Scanner) populateMatchEvidenceFrom(ctx context.Context, materialization
 			s.populateSingleMatchEvidenceAt(materialization, &perStringMatches[i], &slab)
 			slab.remaining--
 		}
-		materialization.matches[id] = perStringMatches
 	}
 	return nil
+}
+
+// Literal gates and the regex they guard often each match once. Pack their
+// owned data into one exact allocation. Leave dense results to the slab grower.
+func singleMatchDataBuffer(matches map[string][]Match, limit int) []byte {
+	total := 0
+	for _, group := range matches {
+		if len(group) != 1 {
+			return nil
+		}
+		n := min(group[0].Length, limit)
+		if n < 0 || n > matchSlabSize-total {
+			return nil
+		}
+		total += n
+	}
+	return make([]byte, total)
 }
 
 // Keep tiny byte copies together without letting one surviving match pin an
