@@ -138,5 +138,19 @@
       "releases"
     ],
     "notes": "Reviewed the nine pages for v0.13.0. Updated named rule quantifiers, scanner result ownership and name reuse, transition storage, Boolean regex searches and upgrade guidance. Checked versioned installation, CLI help, playground and module references. Historical comparison and benchmark versions remain explicit. Go 1.27.0 and format 22 remain unchanged."
+  },
+  "v0.13.1": {
+    "pages": [
+      "index",
+      "quickstart",
+      "installation",
+      "scanning",
+      "compatibility",
+      "modules",
+      "performance",
+      "cli",
+      "releases"
+    ],
+    "notes": "Checked the nine pages for v0.13.1 version references, capture ownership and compatibility. Updated upgrade guidance for #814. Go 1.27.0 and format 22 remain unchanged."
   }
 }
