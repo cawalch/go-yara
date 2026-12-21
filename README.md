@@ -12,7 +12,7 @@ Skip `go mod init` if you already have a module.
 
 ```sh
 go mod init example.com/greeting
-go get github.com/cawalch/go-yara/compiler@v0.13.1
+go get github.com/cawalch/go-yara/compiler@v0.14.0
 ```
 
 Save this example as `main.go`. The rule matches `hello` regardless of case.
@@ -56,7 +56,7 @@ Run `go run .`. The program prints `greeting`. Reuse the compiled program for su
 [Download a prebuilt binary](https://github.com/cawalch/go-yara/releases/latest) or install the CLI with Go.
 
 ```sh
-go install github.com/cawalch/go-yara/cmd/go-yara@v0.13.1
+go install github.com/cawalch/go-yara/cmd/go-yara@v0.14.0
 ```
 
 With `go-yara` on your `PATH`, save the same rule and scan a sample file.
@@ -172,7 +172,7 @@ To check the packages linked by your application, run
 Save a program with `MarshalBinary` and reload it with `compiler.UnmarshalCompiledProgram`.
 Load only trusted artifacts and rebind external values and custom module handlers at runtime.
 
-Version 0.13.1 writes format 22 and reads formats 4–22. Recompile older rules from source
+Version 0.14.0 writes format 22 and reads formats 4–22. Recompile older rules from source
 to get integer counts for `#a in (min..max)`. Keep a format-20 cache if you may roll back
 to v0.11.1. See [cache compatibility and upgrades](https://cawalch.github.io/go-yara/releases/#compiled-rule-caches).
 
