@@ -10,12 +10,12 @@ import (
 // Keys use qualified names, since deserialized rules can assign different IDs
 // to the same function. String arguments are deliberately not retained.
 type moduleCallCache struct {
-	pe           *peImage
-	pcap         *pcapModuleCache // allocated only on evaluated PCAP access
-	pcapReader   io.ReaderAt
-	pcapHTTPRows *pcapHTTPTransactions // set only during ScanWithPCAPHTTP1
-	entries      [16]moduleCallCacheEntry
-	count        int
+	peScanCache
+	pcapScanCache
+	pcapHTTPView
+	pcapReader io.ReaderAt
+	entries    [16]moduleCallCacheEntry
+	count      int
 }
 type moduleCallCacheEntry struct {
 	name   string
@@ -32,8 +32,8 @@ type moduleCacheArgument struct {
 func (cache *moduleCallCache) reset() {
 	clear(cache.entries[:cache.count])
 	cache.count = 0
-	cache.pe = nil
-	cache.pcap = nil
+	cache.peScanCache = peScanCache{}
+	cache.pcapScanCache = pcapScanCache{}
 	cache.pcapReader = nil
 }
 

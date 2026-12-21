@@ -27,7 +27,7 @@ func deserializeProgram(payload serializedProgram, modules []Module) (*CompiledP
 			return nil, fmt.Errorf("%w: loading module %s: %w", ErrCorruptProgram, name, err)
 		}
 		// A missing backend must not silently turn cached field reads into undefined values.
-		if (name == "pe" && peSchema == nil) || (name == "pcap" && pcapSchema == nil) {
+		if _, enabled := builtinModules[name]; !enabled && (name == "pe" || name == "pcap") {
 			if !slices.ContainsFunc(modules, func(m Module) bool { return m.Name == name && m.Schema != nil }) {
 				return nil, fmt.Errorf("loading compiled program: unsupported module: %s", name)
 			}

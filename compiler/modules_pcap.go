@@ -9,7 +9,12 @@ import (
 	pcap "github.com/cawalch/go-pcap"
 )
 
-type pcapHTTPTransactions = []pcap.HTTP1Transaction
+type pcapScanCache struct{ pcap *pcapModuleCache }
+
+// Caller-supplied rows survive per-scan cache resets during ScanWithPCAPHTTP1.
+type pcapHTTPView struct{ pcapHTTPRows *[]pcap.HTTP1Transaction }
+
+var builtinPCAP = Module{Name: "pcap", Schema: pcapSchema}
 
 var pcapTLSSchema = &ModuleSchema{Fields: map[string]ModuleField{
 	"tls": {Kind: ModuleArray, Element: &ModuleField{Kind: ModuleStruct, Struct: &ModuleSchema{Fields: map[string]ModuleField{

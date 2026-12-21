@@ -2,9 +2,10 @@
 
 package compiler
 
-type pcapModuleCache struct{}
-type pcapHTTPTransactions struct{}
+type pcapScanCache struct{}
+type pcapHTTPView struct{}
 
+var builtinPCAP Module
 var pcapSchema *ModuleSchema
 
 func nativePCAPSchema(*ModuleSchema) bool { return false }

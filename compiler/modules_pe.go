@@ -55,7 +55,10 @@ var legacyPESchemas = sync.OnceValue(func() []*ModuleSchema {
 var peSemanticType = moduleFieldType(ModuleField{Kind: ModuleStruct, Struct: peSchema})
 
 // Validate against immutable signatures without rebuilding them per compilation.
-var peNativeFunctions = peModule().Functions
+var builtinPE = peModule()
+var peNativeFunctions = builtinPE.Functions
+
+type peScanCache struct{ pe *peImage }
 
 var notPE = &peImage{object: peStruct(map[string]ModuleValue{"is_pe": IntegerValue(0)}).object}
 
