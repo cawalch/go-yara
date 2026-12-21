@@ -135,7 +135,7 @@ func newBoundedClassSet(set regex.ByteSet) boundedClassSet {
 
 //nolint:revive // Keep cancellation explicit in the bounded verifier.
 func (p *regexBoundedClass) match(data []byte, start int, greedy bool, done <-chan struct{}) (int, bool) {
-	if start < 0 || start > len(data) || len(data)-start < len(p.prefix)+p.min {
+	if start < 0 || start >= len(data) || len(data)-start < len(p.prefix)+p.min {
 		return 0, false
 	}
 	if p.wordBoundary {

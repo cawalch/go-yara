@@ -235,3 +235,13 @@ func TestBoundedClassWordBoundaryVMParity(t *testing.T) {
 		}
 	}
 }
+
+func TestBoundedClassBoundaryAtEnd(t *testing.T) {
+	// Exercise the index guard independently of the compiled minimum length.
+	plan := regexBoundedClass{wordBoundary: true}
+	for _, data := range [][]byte{nil, []byte("token")} {
+		if _, ok := plan.match(data, len(data), false, nil); ok {
+			t.Fatalf("accepted start at end of %q", data)
+		}
+	}
+}
