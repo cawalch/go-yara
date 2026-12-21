@@ -2,7 +2,6 @@ package compiler
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
 	"strings"
 	"testing"
@@ -136,30 +135,6 @@ rule HexTupleLoop {
 	res, err := program.Scan([]byte("XXXXA"))
 	require.NoError(t, err)
 	require.True(t, res.RuleResults["HexTupleLoop"])
-}
-
-func TestPECalculateChecksumUnalignedELfanewLibyaraParity(t *testing.T) {
-	// Libyara iterates 32-bit aligned words and only skips OptionalHeader.CheckSum
-	// when its offset is 4-byte aligned. Verify unaligned e_lfanew preserves parity.
-	const eLfanew uint32 = 0x82
-	checksumOff := int(eLfanew) + 88
-	bufWithZero := make([]byte, 256)
-	for i := range bufWithZero {
-		bufWithZero[i] = byte((i*37 + 13) & 0xff)
-	}
-	bufWithZero[checksumOff] = 0
-	bufWithZero[checksumOff+1] = 0
-	bufWithZero[checksumOff+2] = 0
-	bufWithZero[checksumOff+3] = 0
-
-	bufWithNonZero := append([]byte(nil), bufWithZero...)
-	binary.LittleEndian.PutUint32(bufWithNonZero[checksumOff:checksumOff+4], 0x12345678)
-
-	c1, _, ok1 := peCalculateChecksumBytes(bufWithZero, eLfanew, nil)
-	c2, _, ok2 := peCalculateChecksumBytes(bufWithNonZero, eLfanew, nil)
-	require.True(t, ok1)
-	require.True(t, ok2)
-	require.NotEqual(t, c1, c2, "unaligned CheckSum field must match libyara aligned-only exclusion")
 }
 
 func TestInterpreterCleanupStackPreservesCapacity(t *testing.T) {

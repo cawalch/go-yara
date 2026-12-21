@@ -59,7 +59,7 @@ rule test_rule {
 }
 
 func TestCompileSourceWithImportDoesNotWriteStdout(t *testing.T) {
-	source := `import "pe"
+	source := `import "math"
 
 rule unused_import {
     condition:

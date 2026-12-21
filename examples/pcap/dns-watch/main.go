@@ -1,3 +1,5 @@
+//go:build !goyara_no_pcap && !goyara_minimal
+
 // Command dns-watch checks decoded DNS questions against one inventory name.
 package main
 

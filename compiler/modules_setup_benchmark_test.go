@@ -1,6 +1,9 @@
 package compiler
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 const moduleSetupTextSource = `rule text { strings: $a = "needle" condition: $a }`
 
@@ -17,6 +20,9 @@ func BenchmarkModuleRegistryCompile(b *testing.B) {
 		{"UsedMath", `import "math" rule math { condition: math.mean(0, filesize) > 0 }`, nil},
 		{"UsedPEQuery", `import "pe" rule pe { condition: pe.is_pe }`, nil},
 	} {
+		if peSchema == nil && strings.HasPrefix(tc.source, `import "pe"`) {
+			continue
+		}
 		b.Run(tc.name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
@@ -36,6 +42,9 @@ func BenchmarkModuleRegistrySerialize(b *testing.B) {
 		{"TextOnly", moduleSetupTextSource},
 		{"UsedPEQuery", `import "pe" rule pe { condition: pe.is_pe }`},
 	} {
+		if peSchema == nil && strings.HasPrefix(tc.source, `import "pe"`) {
+			continue
+		}
 		program, err := NewCompiler().CompileSource(tc.source)
 		if err != nil {
 			b.Fatal(err)
@@ -59,6 +68,9 @@ func BenchmarkModuleRegistryNonPEScan(b *testing.B) {
 		{"TextOnly", moduleSetupTextSource},
 		{"UsedPEQuery", `import "pe" rule pe { condition: pe.is_pe }`},
 	} {
+		if peSchema == nil && strings.HasPrefix(tc.source, `import "pe"`) {
+			continue
+		}
 		program, err := NewCompiler().CompileSource(tc.source)
 		if err != nil {
 			b.Fatal(err)

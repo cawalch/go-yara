@@ -29,7 +29,7 @@ func TestModuleRegistryRetainsOnlyUsedFunctions(t *testing.T) {
 	})
 
 	t.Run("imported but unused", func(t *testing.T) {
-		program, err := NewCompiler().CompileSource(`import "pe" rule text { condition: true }`)
+		program, err := NewCompiler().CompileSource(`import "math" rule text { condition: true }`)
 		if err != nil {
 			t.Fatal(err)
 		}

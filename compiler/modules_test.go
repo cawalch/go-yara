@@ -131,6 +131,9 @@ rule test { condition: pcap.bogus() }`,
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if pcapSchema == nil && strings.HasPrefix(tt.source, `import "pcap"`) {
+				tt.message = "unsupported module: pcap"
+			}
 			_, err := NewCompiler().CompileSource(tt.source)
 			if err == nil || !strings.Contains(err.Error(), tt.message) {
 				t.Fatalf("CompileSource() error = %v, want containing %q", err, tt.message)

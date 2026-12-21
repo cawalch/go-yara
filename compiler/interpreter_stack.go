@@ -268,32 +268,7 @@ func (i *Interpreter) executeModuleCall(id builtinFunction, function ModuleFunct
 		}
 	}
 	if function.Evaluate == nil {
-		var result ModuleValue
-		name := i.currentCompiledRule.ModuleNames[id]
-		switch name {
-		case "pe.is_32bit", "pe.is_64bit":
-			result = i.peIsBitness(name == "pe.is_64bit")
-		case "pe.is_dll":
-			result = i.peIsDLL()
-		case "pe.is_dotnet":
-			result = i.peIsDotNet()
-		case "pe.imphash":
-			result = i.peImphash()
-		case "pe.section_index":
-			result = i.peSectionIndex(moduleArgs)
-		case "pe.rva_to_offset":
-			result = i.peRVAToOffsetQuery(moduleArgs)
-		case "pe.calculate_checksum":
-			result = i.peCalculateChecksum()
-		case "pe.imports":
-			result = i.peImports(moduleArgs)
-		case "pe.exports", "pe.exports_index":
-			result = i.peExports(moduleArgs, name == "pe.exports_index")
-		case "pe.locale", "pe.language":
-			result = i.peLocaleQuery(moduleArgs, name == "pe.language")
-		case "pe.rich_signature.version", "pe.rich_signature.toolid":
-			result = i.peRichQuery(moduleArgs, name == "pe.rich_signature.toolid")
-		}
+		result := i.evaluatePE(i.currentCompiledRule.ModuleNames[id], moduleArgs)
 		if cache != nil && !scanCanceled(done) {
 			cache.put(key, result)
 		}

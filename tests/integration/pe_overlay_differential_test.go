@@ -1,3 +1,5 @@
+//go:build !goyara_no_pe && !goyara_minimal
+
 package integration
 
 import (

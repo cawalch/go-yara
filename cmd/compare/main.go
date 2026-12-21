@@ -1,3 +1,5 @@
+//go:build !goyara_no_pcap && !goyara_minimal
+
 // Command compare compares rule matches on the same labeled inputs.
 package main
 

@@ -159,8 +159,10 @@ var builtinModules = buildBuiltinModules()
 
 func buildBuiltinModules() map[string]Module {
 	modules := make(map[string]Module, 6)
-	for _, module := range []Module{hashModule(), mathModule(), stringModule(), timeModule(), peModule(), {Name: "pcap", Schema: pcapSchema}} {
-		modules[module.Name] = module
+	for _, module := range []Module{hashModule(), mathModule(), stringModule(), timeModule(), builtinPE, builtinPCAP} {
+		if module.Name != "" {
+			modules[module.Name] = module
+		}
 	}
 	return modules
 }

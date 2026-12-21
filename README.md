@@ -151,6 +151,22 @@ When moving a ruleset from libyara, check the [compatibility matrix](docs/libyar
 Use `compiler.WithStrictLibyaraCompatibility(true)` or `--strict-libyara` to enable stricter
 compile-time checks. The `elf`, `dotnet`, and `cuckoo` modules are not bundled.
 
+### Optional module backends
+
+Both backends are enabled by default. For a text or log scanner, build your
+application with `go build -tags=goyara_minimal .` to exclude both. Use
+`goyara_no_pe` or `goyara_no_pcap` to exclude just one.
+
+* Without PE, automatic `entrypoint` detection is unavailable.
+* Without PCAP, the HTTP scan helpers, PCAP examples and capture comparison tool
+  are excluded.
+
+Use the same tags for builds and tests. Rules that import a disabled module
+and caches that require its schema need an explicit replacement module.
+To check the packages linked by your application, run
+`go list -deps -tags=goyara_minimal .`. Go considers all build tags during
+`go mod tidy`, so `go-pe` and `go-pcap` may still appear in `go.mod` and `go.sum`.
+
 ### Compiled rule caches
 
 Save a program with `MarshalBinary` and reload it with `compiler.UnmarshalCompiledProgram`.
