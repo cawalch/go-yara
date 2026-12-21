@@ -3,7 +3,7 @@ module github.com/cawalch/go-yara
 go 1.27.0
 
 require (
-	github.com/cawalch/go-pcap v0.2.1-0.20261127161534-e7e1ceb4ac70
+	github.com/cawalch/go-pcap v0.3.0
 	github.com/cawalch/go-pe v0.2.0
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/tools v0.54.0
