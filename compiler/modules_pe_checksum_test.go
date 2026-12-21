@@ -13,9 +13,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/cawalch/go-yara/internal/pefixture"
 	"github.com/cawalch/go-yara/utils/fs"
-	"github.com/stretchr/testify/require"
 )
 
 // referencePEChecksum16 computes the standard textbook 16-bit PE header checksum
