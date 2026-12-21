@@ -18,6 +18,8 @@ export const pcapReference = `https://github.com/cawalch/go-yara/blob/${release.
 
 Modules make functions and typed data available to rule conditions. Import a built-in module by name, or register a host module when creating the compiler.
 
+The examples assume a default build. If you [exclude a native backend](/go-yara/installation/#optional-module-backends), rules that import it require a compatible host module.
+
 ## Built-in signatures
 
 Signatures from the release's `hash`, `math`, `string`, and `time` module registry:
