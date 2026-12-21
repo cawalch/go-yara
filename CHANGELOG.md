@@ -5,6 +5,28 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+## [v0.14.0] - 2026-12-21
+
+### Added
+
+* [#817](https://github.com/cawalch/go-yara/pull/817) adds three build tags.
+  Use `goyara_no_pe` or `goyara_no_pcap` to exclude one native backend, or
+  `goyara_minimal` to exclude both. Default builds and published CLI binaries
+  include both backends.
+
+### Changed
+
+* [#808](https://github.com/cawalch/go-yara/pull/808) updates go-pcap to v0.3.0.
+
+### Compatibility
+
+* Go 1.27.0 and compiled format 22 remain unchanged. Default builds can reuse
+  v0.13.x caches. Reduced builds require an explicit replacement for a disabled
+  module referenced by a rule or cached schema.
+* Without PE, automatic `entrypoint` detection is unavailable. Without PCAP,
+  the HTTP scanning helpers are excluded. Build tags affect linked packages.
+  `go mod tidy` can still retain both dependencies.
+
 ## [v0.13.1] - 2026-12-21
 
 ### Performance
@@ -541,6 +563,7 @@ Measurements compare individual changes with their preceding commits, not v0.8.2
 * Aho-Corasick literal automaton and Thompson VM regex engine.
 * Zero CGO dependencies.
 
-[Unreleased]: https://github.com/cawalch/go-yara/compare/v0.13.1...main
+[Unreleased]: https://github.com/cawalch/go-yara/compare/v0.14.0...main
+[v0.14.0]: https://github.com/cawalch/go-yara/compare/v0.13.1...v0.14.0
 [v0.13.1]: https://github.com/cawalch/go-yara/compare/v0.13.0...v0.13.1
 [v0.13.0]: https://github.com/cawalch/go-yara/compare/v0.12.0...v0.13.0

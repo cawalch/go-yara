@@ -10,6 +10,22 @@ import ArchitectureDiagram from '../../components/ArchitectureDiagram.astro';
 
 <p>These docs describe <a href={`https://github.com/cawalch/go-yara/releases/tag/${release.version}`}>{release.version}</a>, released on {release.date}. It requires Go {release.goVersion} or later.</p>
 
+## Upgrade to v0.14.0
+
+Default builds and the published CLI keep both native backends. You can reuse v0.13.x format-22 caches and keep Go 1.27.0. The packet capture backend now uses go-pcap v0.3.0.
+
+For a text or log scanner that needs neither backend, build and test your application with the same tag.
+
+```sh
+go build -tags=goyara_minimal .
+go test -tags=goyara_minimal ./...
+go list -deps -tags=goyara_minimal .
+```
+
+Use `goyara_no_pe` to omit only PE or `goyara_no_pcap` to omit only PCAP. Omitting PE disables automatic `entrypoint` detection. Omitting PCAP removes `ScanWithPCAPHTTP1` and `ScanHTTP1Response`.
+
+Check your rules and caches before deploying a reduced build. Imports and cached schemas for an excluded module require an explicit compatible replacement. Use the package list above to check the build. Because `go mod tidy` considers all build tags, both dependencies may still appear in module metadata.
+
 ## Upgrade to v0.13.1
 
 Keep your v0.13.0 compiled caches and scanner options. This patch speeds up bounded token patterns with a leading `\b` and reduces copying during capture replay. Short owned captures can share an allocation with their metadata. The [benchmarks for #814](https://github.com/cawalch/go-yara/pull/814) cover specific token and capture workloads.
