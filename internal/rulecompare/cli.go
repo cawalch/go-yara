@@ -1,3 +1,5 @@
+//go:build !goyara_no_pcap && !goyara_minimal
+
 // Package rulecompare implements the capture comparison CLI and preview report.
 package rulecompare
 

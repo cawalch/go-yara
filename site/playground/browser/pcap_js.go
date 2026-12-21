@@ -1,4 +1,4 @@
-//go:build js && wasm && pcap_preview
+//go:build js && wasm && pcap_preview && !goyara_no_pcap && !goyara_minimal
 
 package main
 

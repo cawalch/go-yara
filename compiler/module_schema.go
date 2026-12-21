@@ -165,7 +165,7 @@ var builtinSemanticModuleSchemas = buildSemanticModuleSchemas(builtinModules)
 func buildSemanticModuleSchemas(modules map[string]Module) map[string]*semantic.TypeInfo {
 	out := make(map[string]*semantic.TypeInfo, len(modules))
 	for name, module := range modules {
-		if module.Schema == peSchema {
+		if module.Schema != nil && module.Schema == peSchema {
 			out[name] = peSemanticType
 			continue
 		}

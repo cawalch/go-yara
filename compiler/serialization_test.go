@@ -424,6 +424,9 @@ rule dependent_rule {
 }
 
 func TestCompiledProgramMarshalBinaryDeterministic(t *testing.T) {
+	if peSchema == nil {
+		t.Skip("fixture requires native PE")
+	}
 	if outPath := os.Getenv("GO_YARA_DETERMINISTIC_OUT"); outPath != "" {
 		prog, err := compileDeterministicFixture()
 		if err != nil {

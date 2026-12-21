@@ -10,6 +10,9 @@ import (
 )
 
 func TestModuleLoopVariableDoesNotShadowAfterLoop(t *testing.T) {
+	if peSchema == nil {
+		t.Skip("fixture requires native PE")
+	}
 	custom := Module{
 		Name: "custom",
 		Schema: &ModuleSchema{Fields: map[string]ModuleField{

@@ -1,3 +1,5 @@
+//go:build !goyara_no_pcap && !goyara_minimal
+
 // Command dns-failure applies a YARA rule to paired DNS questions and replies.
 package main
 

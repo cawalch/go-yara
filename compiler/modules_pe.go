@@ -1,3 +1,5 @@
+//go:build !goyara_no_pe && !goyara_minimal
+
 package compiler
 
 import (
@@ -236,14 +238,6 @@ func newPESchema() *ModuleSchema {
 	return &ModuleSchema{Fields: fields}
 }
 
-func peStruct(fields map[string]ModuleValue) ModuleValue {
-	return ModuleValue{Type: ModuleStruct, object: &moduleObject{kind: ModuleStruct, fields: fields}}
-}
-
-func peArray(elements []ModuleValue) ModuleValue {
-	return ModuleValue{Type: ModuleArray, object: &moduleObject{kind: ModuleArray, elements: elements}}
-}
-
 func peVersion(major, minor uint16) ModuleValue {
 	return peStruct(map[string]ModuleValue{"major": IntegerValue(int64(major)), "minor": IntegerValue(int64(minor))})
 }
@@ -290,36 +284,6 @@ func parsePE(ctx *MatchContext) *peImage {
 	image.declaredExtent = declaredExtent
 	image.declaredExtentValid = declaredExtentValid
 	return image
-}
-
-func peScanData(ctx *MatchContext) []byte {
-	if ctx == nil {
-		return nil
-	}
-	if ctx.Data != nil {
-		return ctx.Data
-	}
-	for _, block := range ctx.Blocks {
-		if block.Base == 0 {
-			return block.Data
-		}
-	}
-	return nil
-}
-
-// peFullScanData returns the full contiguous offset-0 scan bytes only when
-// they cover the complete known input length. Whole-file PE hashes and
-// checksums require this contract instead of hashing a bounded stream prefix
-// or a segmented block subset.
-func peFullScanData(ctx *MatchContext) ([]byte, bool) {
-	if ctx == nil || ctx.FileSize <= 0 {
-		return nil, false
-	}
-	data := peScanData(ctx)
-	if int64(len(data)) != ctx.FileSize {
-		return nil, false
-	}
-	return data, true
 }
 
 func peCancelDone(ctx *MatchContext) <-chan struct{} {
@@ -529,10 +493,6 @@ func (image *peImage) field(name string) ModuleValue {
 	return ModuleValue{}
 }
 
-func peLazyStruct(field func(string) ModuleValue) ModuleValue {
-	return ModuleValue{Type: ModuleStruct, object: &moduleObject{kind: ModuleStruct, field: field}}
-}
-
 func peSectionFields(s *pe.Section, name string, hasSymbols bool) ModuleValue {
 	fullName := StringValue(name)
 	if hasSymbols && strings.HasPrefix(name, "/") {
@@ -656,4 +616,44 @@ func peInteger(value uint64) ModuleValue {
 		return ModuleValue{}
 	}
 	return IntegerValue(int64(value)) //checkednarrow:ignore intentional YARA bit interpretation
+}
+
+func (i *Interpreter) evaluatePE(name string, moduleArgs []ModuleValue) ModuleValue {
+	var result ModuleValue
+	switch name {
+	case "pe.is_32bit", "pe.is_64bit":
+		result = i.peIsBitness(name == "pe.is_64bit")
+	case "pe.is_dll":
+		result = i.peIsDLL()
+	case "pe.is_dotnet":
+		result = i.peIsDotNet()
+	case "pe.imphash":
+		result = i.peImphash()
+	case "pe.section_index":
+		result = i.peSectionIndex(moduleArgs)
+	case "pe.rva_to_offset":
+		result = i.peRVAToOffsetQuery(moduleArgs)
+	case "pe.calculate_checksum":
+		result = i.peCalculateChecksum()
+	case "pe.imports":
+		result = i.peImports(moduleArgs)
+	case "pe.exports", "pe.exports_index":
+		result = i.peExports(moduleArgs, name == "pe.exports_index")
+	case "pe.locale", "pe.language":
+		result = i.peLocaleQuery(moduleArgs, name == "pe.language")
+	case "pe.rich_signature.version", "pe.rich_signature.toolid":
+		result = i.peRichQuery(moduleArgs, name == "pe.rich_signature.toolid")
+	}
+	return result
+}
+
+func peEntryPoint(ctx *MatchContext) (int64, bool) {
+	if img := loadPE(ctx); img != nil && img != notPE {
+		return img.entryPoint, true
+	}
+	return 0, false
+}
+
+func peModuleValue(ctx *MatchContext) ModuleValue {
+	return ModuleValue{Type: ModuleStruct, object: loadPE(ctx).object}
 }

@@ -49,6 +49,9 @@ rule test {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if peSchema == nil && strings.HasPrefix(tt.name, "pe_") {
+				tt.wantError = "unsupported module: pe"
+			}
 			_, err := NewCompiler().CompileSource(tt.source)
 			if err == nil {
 				t.Fatal("CompileSource() expected unsupported module error, got nil")

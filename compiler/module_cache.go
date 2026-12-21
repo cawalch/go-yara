@@ -3,8 +3,6 @@ package compiler
 import (
 	"io"
 	"math"
-
-	pcap "github.com/cawalch/go-pcap"
 )
 
 // Keep memoization bounded even when a rule calls a function on millions of
@@ -15,7 +13,7 @@ type moduleCallCache struct {
 	pe           *peImage
 	pcap         *pcapModuleCache // allocated only on evaluated PCAP access
 	pcapReader   io.ReaderAt
-	pcapHTTPRows *[]pcap.HTTP1Transaction // set only during ScanWithPCAPHTTP1
+	pcapHTTPRows *pcapHTTPTransactions // set only during ScanWithPCAPHTTP1
 	entries      [16]moduleCallCacheEntry
 	count        int
 }

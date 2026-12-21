@@ -1,22 +1,14 @@
+//go:build !goyara_no_pe && !goyara_minimal
+
 package integration
 
 import (
 	"encoding/binary"
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/cawalch/go-yara/internal/pefixture"
 )
-
-func yaraHexEscape(b []byte) string {
-	var sb strings.Builder
-	sb.Grow(len(b) * 4)
-	for _, v := range b {
-		fmt.Fprintf(&sb, "\\x%02x", v)
-	}
-	return sb.String()
-}
 
 func TestPERichSignatureDifferential(t *testing.T) {
 	libyaraOracle(t)

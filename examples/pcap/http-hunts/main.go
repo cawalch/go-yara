@@ -1,3 +1,5 @@
+//go:build !goyara_no_pcap && !goyara_minimal
+
 // Command http-hunts evaluates the example inventory and rules on a cleartext capture.
 package main
 

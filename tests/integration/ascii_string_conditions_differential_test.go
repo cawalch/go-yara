@@ -81,3 +81,12 @@ func checkASCIIConditionRuleResults(t *testing.T, source string, input []byte, w
 		}
 	}
 }
+
+func yaraHexEscape(b []byte) string {
+	var sb strings.Builder
+	sb.Grow(len(b) * 4)
+	for _, v := range b {
+		fmt.Fprintf(&sb, "\\x%02x", v)
+	}
+	return sb.String()
+}

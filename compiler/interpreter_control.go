@@ -148,10 +148,7 @@ func (i *Interpreter) executeEntrypoint() error {
 	}
 	if !ctx.HasEntryPoint && !ctx.entryPointChecked {
 		ctx.entryPointChecked = true
-		if img := loadPE(ctx); img != nil && img != notPE {
-			ctx.EntryPoint = img.entryPoint
-			ctx.HasEntryPoint = true
-		}
+		ctx.EntryPoint, ctx.HasEntryPoint = peEntryPoint(ctx)
 	}
 	if ctx.HasEntryPoint {
 		return i.push(Value{Type: ValueTypeInt, IntVal: ctx.EntryPoint})

@@ -1,3 +1,5 @@
+//go:build !goyara_no_pcap && !goyara_minimal
+
 package compiler
 
 import (
@@ -6,6 +8,8 @@ import (
 
 	pcap "github.com/cawalch/go-pcap"
 )
+
+type pcapHTTPTransactions = []pcap.HTTP1Transaction
 
 var pcapTLSSchema = &ModuleSchema{Fields: map[string]ModuleField{
 	"tls": {Kind: ModuleArray, Element: &ModuleField{Kind: ModuleStruct, Struct: &ModuleSchema{Fields: map[string]ModuleField{

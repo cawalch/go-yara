@@ -26,7 +26,7 @@ func (i *Interpreter) executeModuleLoad() error {
 	if supplied || name != "pe" || !i.currentCompiledRule.nativePE {
 		return i.pushModuleValue(value)
 	}
-	return i.pushModuleValue(ModuleValue{Type: ModuleStruct, object: loadPE(i.matchContext).object})
+	return i.pushModuleValue(peModuleValue(i.matchContext))
 }
 
 func (i *Interpreter) executeModuleGetField() error {
